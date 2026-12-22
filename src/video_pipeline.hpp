@@ -45,6 +45,7 @@ public:
         std::wstring& outError);
 
     void Start();
+    void RequestStop() noexcept { active_.store(false, std::memory_order_release); }
     void Stop();
 
     ID3D11Device* GetD3DDevice() const noexcept { return d3dDevice_.Get(); }

@@ -55,6 +55,7 @@ constexpr UINT WM_APP_UPDATE_INSTALL_DONE = WM_APP + 7;
 constexpr UINT ID_TRAY_ICON = 1;
 constexpr UINT ID_TIMER_UI = 10;
 constexpr UINT ID_TIMER_VU = 11;
+constexpr UINT ID_TIMER_STOP_WATCHDOG = 12;
 
 constexpr int ID_HOTKEY_TOGGLE_REC = 100;
 constexpr int ID_HOTKEY_TOGGLE_PAUSE = 101;
@@ -798,6 +799,9 @@ void StopRecordingAsync(AppState& app, bool fromWindowClosed) {
     const auto st = app.recorder->GetStats();
     app.pendingStopMessage =
         (fromWindowClosed ? L"Hedef pencere kapandı. Kaydedildi: " : L"Son kayıt: ") + st.outputFilePath;
+
+    // 4 saniyelik arayüz güvenlik ağı (watchdog): WM_APP_STOP_FINISHED gecikirse arayüzü zorla Hazır'a döndür
+    SetTimer(app.hwnd, ID_TIMER_STOP_WATCHDOG, 4000, nullptr);
 
     const HWND hwnd = app.hwnd;
     app.recorder->StopAsync([hwnd]() {
@@ -1727,7 +1731,24 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 
     case WM_TIMER:
         if (!app) break;
-        if (wParam == ID_TIMER_UI) {
+        if (wParam == ID_TIMER_STOP_WATCHDOG) {
+            KillTimer(hwnd, ID_TIMER_STOP_WATCHDOG);
+            if (app->recorder->IsStopping()) {
+                app->recorder->ForceResetStoppingState();
+                if (!app->pendingStopMessage.empty()) {
+                    const auto st = app->recorder->GetStats();
+                    app->lastMessage = std::move(app->pendingStopMessage);
+                    if (st.approxFileBytes > 0) {
+                        app->lastMessage += L" (" + FormatFileSize(st.approxFileBytes) + L")";
+                    }
+                    app->lastMessage += L" [fMP4 korundu]";
+                    app->pendingStopMessage.clear();
+                }
+                app->pulseOn = true;
+                UpdateUiState(*app);
+                RestartAudioPreview(*app);
+            }
+        } else if (wParam == ID_TIMER_UI) {
             if (app->screenshotNoticeUntil != 0 && GetTickCount64() >= app->screenshotNoticeUntil) {
                 app->screenshotNoticeUntil = 0;
                 app->screenshotNotice.clear();
@@ -1759,6 +1780,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 
     case WM_APP_STOP_FINISHED:
         if (app) {
+            KillTimer(hwnd, ID_TIMER_STOP_WATCHDOG);
             if (!app->pendingStopMessage.empty()) {
                 const auto st = app->recorder->GetStats();
                 app->lastMessage = std::move(app->pendingStopMessage);
@@ -1982,6 +2004,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             PersistCurrentSettings(*app);
             KillTimer(hwnd, ID_TIMER_UI);
             KillTimer(hwnd, ID_TIMER_VU);
+            KillTimer(hwnd, ID_TIMER_STOP_WATCHDOG);
             UnregisterHotKey(hwnd, ID_HOTKEY_TOGGLE_REC);
             UnregisterHotKey(hwnd, ID_HOTKEY_TOGGLE_PAUSE);
             UnregisterHotKey(hwnd, ID_HOTKEY_SCREENSHOT);

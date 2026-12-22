@@ -569,7 +569,9 @@ void AudioPipeline::MixerThreadProc() {
             const int64_t activeHns = getActiveTimeHns_ ? getActiveTimeHns_() : 0;
             const int64_t targetFrames = (activeHns * static_cast<int64_t>(kSampleRate)) / 10'000'000LL;
 
-            while (emittedFrames + static_cast<int64_t>(kChunkFrames) <= targetFrames) {
+            while (running_.load(std::memory_order_acquire) &&
+                   emittedFrames + static_cast<int64_t>(kChunkFrames) <= targetFrames)
+            {
                 if (loopbackStream) {
                     sysFifo.Consume(sysChunk.data(), kChunkFrames);
                     loopbackLevel_.store(

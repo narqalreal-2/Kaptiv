@@ -1,6 +1,7 @@
 #include "recorder.hpp"
 
 #include <codecapi.h>
+#include <knownfolders.h>
 #include <mferror.h>
 #include <mftransform.h>
 #include <shlobj.h>
@@ -8,12 +9,74 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <thread>
 
 using Microsoft::WRL::ComPtr;
 
 namespace kaptiv {
 
+struct Recorder::ActiveSession {
+    std::atomic<bool> stopRequested{ false };
+    VideoPipeline video;
+    AudioPipeline audio;
+
+    std::mutex writerMutex;
+    ComPtr<IMFDXGIDeviceManager> dxgiManager;
+    ComPtr<IMFSinkWriter> sinkWriter;
+    DWORD videoStreamIndex = 0;
+    DWORD audioStreamIndex = 0;
+    bool hasAudioStream = false;
+};
+
 namespace {
+
+constexpr DWORD kStopFinalizeTimeoutMs = 2500;
+
+std::wstring GetDebugLogPath() {
+    PWSTR appData = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &appData)) && appData) {
+        std::wstring dir = std::wstring(appData) + L"\\Kaptiv";
+        CoTaskMemFree(appData);
+        SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
+        return dir + L"\\kaptiv_debug.log";
+    }
+    return {};
+}
+
+// Son durdurma oturumunun adım adım zaman damgalı tanı kaydı (OutputDebugStringW + %APPDATA%\Kaptiv\kaptiv_debug.log)
+void LogStopStep(const wchar_t* step, bool resetFile = false) {
+    static std::mutex logMutex;
+    std::lock_guard<std::mutex> lock(logMutex);
+
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    wchar_t line[256]{};
+    swprintf_s(line, L"[%02u:%02u:%02u.%03u] [Kaptiv::Stop] %s\r\n",
+        st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, step);
+
+    OutputDebugStringW(line);
+
+    const std::wstring path = GetDebugLogPath();
+    if (path.empty()) return;
+
+    const DWORD disposition = resetFile ? CREATE_ALWAYS : OPEN_ALWAYS;
+    HANDLE h = CreateFileW(
+        path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr, disposition, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h != INVALID_HANDLE_VALUE) {
+        if (!resetFile) {
+            SetFilePointer(h, 0, nullptr, FILE_END);
+        }
+        const int utf8Len = WideCharToMultiByte(CP_UTF8, 0, line, -1, nullptr, 0, nullptr, nullptr);
+        if (utf8Len > 1) {
+            std::string utf8(static_cast<size_t>(utf8Len - 1), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, line, -1, utf8.data(), utf8Len - 1, nullptr, nullptr);
+            DWORD written = 0;
+            WriteFile(h, utf8.data(), static_cast<DWORD>(utf8.size()), &written, nullptr);
+        }
+        CloseHandle(h);
+    }
+}
 
 std::wstring BuildOutputFilePath(const std::wstring& folder) {
     SYSTEMTIME st{};
@@ -34,14 +97,74 @@ std::wstring BuildOutputFilePath(const std::wstring& folder) {
     return dir.empty() ? std::wstring(fileName) : (dir + L"\\" + fileName);
 }
 
+struct TeardownSignal {
+    HANDLE doneEvent = nullptr;
+    ~TeardownSignal() {
+        if (doneEvent) {
+            CloseHandle(doneEvent);
+            doneEvent = nullptr;
+        }
+    }
+};
+
+void RunSessionTeardownDetached(
+    std::shared_ptr<Recorder::ActiveSession> session,
+    bool finalizeSink,
+    std::shared_ptr<TeardownSignal> signal)
+{
+    std::thread([session = std::move(session), finalizeSink, signal = std::move(signal)]() {
+        const HRESULT comHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        try {
+            if (session) {
+                LogStopStep(L"VideoStop:Start");
+                session->video.Stop();
+                LogStopStep(L"VideoStop:Done");
+
+                LogStopStep(L"AudioStop:Start");
+                session->audio.Stop();
+                LogStopStep(L"AudioStop:Done");
+
+                std::lock_guard<std::mutex> lock(session->writerMutex);
+                if (session->sinkWriter) {
+                    if (finalizeSink) {
+                        LogStopStep(L"Flush:Start");
+                        session->sinkWriter->Flush(static_cast<DWORD>(MF_SINK_WRITER_ALL_STREAMS));
+                        LogStopStep(L"Flush:Done");
+
+                        LogStopStep(L"Finalize:Start");
+                        session->sinkWriter->Finalize();
+                        LogStopStep(L"Finalize:Done");
+                    }
+                    session->sinkWriter.Reset();
+                }
+                session->dxgiManager.Reset();
+            }
+        } catch (...) {
+            LogStopStep(L"Teardown:ExceptionCaught");
+        }
+
+        if (signal && signal->doneEvent) {
+            SetEvent(signal->doneEvent);
+        }
+        if (SUCCEEDED(comHr)) {
+            CoUninitialize();
+        }
+    }).detach();
+}
+
 } // namespace
 
-Recorder::Recorder() {
+Recorder::Recorder()
+    : aliveToken_(std::make_shared<std::atomic<bool>>(true))
+{
     mfStarted_ = SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_FULL));
     encoderName_ = DetectHardwareEncoderName();
 }
 
 Recorder::~Recorder() {
+    if (aliveToken_) {
+        aliveToken_->store(false, std::memory_order_release);
+    }
     Stop();
     if (mfStarted_) {
         MFShutdown();
@@ -97,42 +220,47 @@ HRESULT Recorder::Start(
     frameDurationHns_ = 10'000'000LL / static_cast<int64_t>(fps_);
     encodedVideoFrames_.store(0, std::memory_order_relaxed);
     droppedVideoFrames_.store(0, std::memory_order_relaxed);
+    stopRequested_.store(false, std::memory_order_release);
+    stopping_.store(false, std::memory_order_release);
     lastStopTimedOut_.store(false, std::memory_order_release);
     hasLastVideoPts_ = false;
     lastVideoPtsHns_ = 0;
-    videoStreamIndex_ = 0;
-    audioStreamIndex_ = 0;
     hasAudioStream_ = false;
-    {
-        std::lock_guard<std::mutex> lock(writerMutex_);
-        sinkWriter_.Reset();
-        dxgiManager_.Reset();
-    }
     {
         std::lock_guard<std::mutex> lock(warningMutex_);
         audioWarning_.clear();
     }
 
-    HRESULT hr = video_.Initialize(
+    // Her kayıt için tamamen sıfırdan izole oturum (VideoPipeline + AudioPipeline + DXGI + SinkWriter)
+    auto session = std::make_shared<ActiveSession>();
+    std::weak_ptr<ActiveSession> weakSession = session;
+
+    HRESULT hr = session->video.Initialize(
         config.source,
         config.targetWidth,
         config.targetHeight,
         fps_,
         clock_,
-        [this](ID3D11Texture2D* tex, int64_t ts) { OnVideoFrame(tex, ts); },
+        [this, weakSession](ID3D11Texture2D* tex, int64_t ts) {
+            if (auto s = weakSession.lock()) {
+                OnVideoFrame(s, tex, ts);
+            }
+        },
         std::move(onTargetClosed),
         outError);
     if (FAILED(hr)) {
         return hr;
     }
 
-    hr = audio_.Initialize(
+    hr = session->audio.Initialize(
         config.loopbackDeviceId,
         config.micDeviceId,
         config.loopbackGain,
         config.micGain,
-        [this](const int16_t* pcm, uint32_t frames, int64_t pts, int64_t dur) {
-            OnAudioChunk(pcm, frames, pts, dur);
+        [this, weakSession](const int16_t* pcm, uint32_t frames, int64_t pts, int64_t dur) {
+            if (auto s = weakSession.lock()) {
+                OnAudioChunk(s, pcm, frames, pts, dur);
+            }
         },
         [this]() { return GetActiveTimeHns(); },
         [this, warnCb = std::move(onAudioWarning)](const std::wstring& warning) {
@@ -146,23 +274,30 @@ HRESULT Recorder::Start(
         },
         outError);
     if (FAILED(hr)) {
-        video_.Stop();
+        session->video.Stop();
         return hr;
     }
 
-    hasAudioStream_ = audio_.HasAudio();
+    session->hasAudioStream = session->audio.HasAudio();
+    hasAudioStream_ = session->hasAudioStream;
     outputFilePath_ = BuildOutputFilePath(config.outputFolder);
 
     hr = InitializeSinkWriter(
+        session,
         config,
         outputFilePath_,
-        video_.OutputWidth(),
-        video_.OutputHeight(),
+        session->video.OutputWidth(),
+        session->video.OutputHeight(),
         outError);
     if (FAILED(hr)) {
-        video_.Stop();
-        audio_.Stop();
+        session->video.Stop();
+        session->audio.Stop();
         return hr;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(sessionMutex_);
+        activeSession_ = session;
     }
 
     {
@@ -175,32 +310,27 @@ HRESULT Recorder::Start(
     paused_.store(false, std::memory_order_release);
     recording_.store(true, std::memory_order_release);
 
-    video_.Start();
-    audio_.Start();
+    session->video.Start();
+    session->audio.Start();
     return S_OK;
 }
 
 HRESULT Recorder::InitializeSinkWriter(
+    const std::shared_ptr<ActiveSession>& session,
     const RecordingConfig& config,
     const std::wstring& outputPath,
     uint32_t outW,
     uint32_t outH,
     std::wstring& outError)
 {
-    {
-        std::lock_guard<std::mutex> lock(writerMutex_);
-        sinkWriter_.Reset();
-        dxgiManager_.Reset();
-    }
-
     UINT resetToken = 0;
-    HRESULT hr = MFCreateDXGIDeviceManager(&resetToken, &dxgiManager_);
+    HRESULT hr = MFCreateDXGIDeviceManager(&resetToken, &session->dxgiManager);
     if (FAILED(hr)) {
         outError = FormatHrError(L"IMFDXGIDeviceManager oluşturulamadı", hr);
         return hr;
     }
 
-    hr = dxgiManager_->ResetDevice(video_.GetD3DDevice(), resetToken);
+    hr = session->dxgiManager->ResetDevice(session->video.GetD3DDevice(), resetToken);
     if (FAILED(hr)) {
         outError = FormatHrError(L"D3D11 cihazı DXGI yöneticisine bağlanamadı", hr);
         return hr;
@@ -211,12 +341,12 @@ HRESULT Recorder::InitializeSinkWriter(
     if (FAILED(hr)) return hr;
 
     // Zero-copy GPU hattı + Donanım H.264 MFT + Çökme güvenli Fragmented MP4
-    attrs->SetUnknown(MF_SINK_WRITER_D3D_MANAGER, dxgiManager_.Get());
+    attrs->SetUnknown(MF_SINK_WRITER_D3D_MANAGER, session->dxgiManager.Get());
     attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
     attrs->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, TRUE);
     attrs->SetGUID(MF_TRANSCODE_CONTAINERTYPE, MFTranscodeContainerType_FMPEG4);
 
-    hr = MFCreateSinkWriterFromURL(outputPath.c_str(), nullptr, attrs.Get(), &sinkWriter_);
+    hr = MFCreateSinkWriterFromURL(outputPath.c_str(), nullptr, attrs.Get(), &session->sinkWriter);
     if (FAILED(hr)) {
         outError = FormatHrError(L"Fragmented MP4 SinkWriter oluşturulamadı", hr);
         return hr;
@@ -235,10 +365,9 @@ HRESULT Recorder::InitializeSinkWriter(
     MFSetAttributeRatio(videoOut.Get(), MF_MT_FRAME_RATE, fps_, 1);
     MFSetAttributeRatio(videoOut.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
     videoOut->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High);
-    // Her 2 saniyede keyframe + fMP4 fragment sınırı (elektrik kesintisinde maks 2 sn kayıp)
     videoOut->SetUINT32(MF_MT_MAX_KEYFRAME_SPACING, fps_ * 2u);
 
-    hr = sinkWriter_->AddStream(videoOut.Get(), &videoStreamIndex_);
+    hr = session->sinkWriter->AddStream(videoOut.Get(), &session->videoStreamIndex);
     if (FAILED(hr)) {
         outError = FormatHrError(L"H.264 video akışı eklenemedi", hr);
         return hr;
@@ -258,14 +387,14 @@ HRESULT Recorder::InitializeSinkWriter(
     videoIn->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
     videoIn->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
 
-    hr = sinkWriter_->SetInputMediaType(videoStreamIndex_, videoIn.Get(), nullptr);
+    hr = session->sinkWriter->SetInputMediaType(session->videoStreamIndex, videoIn.Get(), nullptr);
     if (FAILED(hr)) {
         outError = FormatHrError(L"NV12 video girişi H.264 kodlayıcıya bağlanamadı", hr);
         return hr;
     }
 
     // 3. Ses Akışı: 48 kHz Stereo PCM -> AAC 192 kbps
-    if (hasAudioStream_) {
+    if (session->hasAudioStream) {
         ComPtr<IMFMediaType> audioOut;
         hr = MFCreateMediaType(&audioOut);
         if (FAILED(hr)) return hr;
@@ -275,11 +404,11 @@ HRESULT Recorder::InitializeSinkWriter(
         audioOut->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
         audioOut->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, AudioPipeline::kSampleRate);
         audioOut->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, AudioPipeline::kChannels);
-        audioOut->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 24000); // 192 kbps
+        audioOut->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 24000);
         audioOut->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE, 0);
         audioOut->SetUINT32(MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29);
 
-        hr = sinkWriter_->AddStream(audioOut.Get(), &audioStreamIndex_);
+        hr = session->sinkWriter->AddStream(audioOut.Get(), &session->audioStreamIndex);
         if (FAILED(hr)) {
             outError = FormatHrError(L"AAC ses akışı eklenemedi", hr);
             return hr;
@@ -298,14 +427,14 @@ HRESULT Recorder::InitializeSinkWriter(
         audioIn->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, blockAlign);
         audioIn->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, AudioPipeline::kSampleRate * blockAlign);
 
-        hr = sinkWriter_->SetInputMediaType(audioStreamIndex_, audioIn.Get(), nullptr);
+        hr = session->sinkWriter->SetInputMediaType(session->audioStreamIndex, audioIn.Get(), nullptr);
         if (FAILED(hr)) {
             outError = FormatHrError(L"PCM ses girişi AAC kodlayıcıya bağlanamadı", hr);
             return hr;
         }
     }
 
-    hr = sinkWriter_->BeginWriting();
+    hr = session->sinkWriter->BeginWriting();
     if (FAILED(hr)) {
         outError = FormatHrError(L"SinkWriter::BeginWriting başarısız", hr);
         return hr;
@@ -315,8 +444,14 @@ HRESULT Recorder::InitializeSinkWriter(
 }
 
 void Recorder::TogglePause() {
-    if (!recording_.load(std::memory_order_acquire)) {
+    if (!recording_.load(std::memory_order_acquire) || stopRequested_.load(std::memory_order_acquire)) {
         return;
+    }
+
+    std::shared_ptr<ActiveSession> session;
+    {
+        std::lock_guard<std::mutex> lock(sessionMutex_);
+        session = activeSession_;
     }
 
     std::lock_guard<std::mutex> lock(timeMutex_);
@@ -324,116 +459,57 @@ void Recorder::TogglePause() {
     if (!paused_.load(std::memory_order_relaxed)) {
         pauseStartHns_ = now;
         paused_.store(true, std::memory_order_release);
-        audio_.SetPaused(true);
+        if (session) session->audio.SetPaused(true);
     } else {
         accumulatedPauseHns_ += (now - pauseStartHns_);
         pauseStartHns_ = 0;
         paused_.store(false, std::memory_order_release);
-        audio_.SetPaused(false);
-    }
-}
-
-void Recorder::StopInternal(bool finalizeSink) {
-    // Önce üreticileri tamamen durdur ki SinkWriter::Flush/Finalize sırasında yazma olmasın
-    video_.Stop();
-    audio_.Stop();
-
-    // Sahipliği yerel değişkenlere taşı; sonraki Start() sıfırdan temiz nesneler üretir
-    ComPtr<IMFSinkWriter> localWriter;
-    ComPtr<IMFDXGIDeviceManager> localDxgi;
-    {
-        std::lock_guard<std::mutex> lock(writerMutex_);
-        localWriter = std::move(sinkWriter_);
-        localDxgi = std::move(dxgiManager_);
-    }
-
-    if (!localWriter) {
-        localDxgi.Reset();
-        return;
-    }
-
-    if (!finalizeSink) {
-        localWriter.Reset();
-        localDxgi.Reset();
-        return;
-    }
-
-    // Flush + Finalize çağrılarını 3 saniyelik zaman aşımı sigortası ile koru
-    struct FinalizeContext {
-        ComPtr<IMFSinkWriter> writer;
-        ComPtr<IMFDXGIDeviceManager> dxgi;
-        HANDLE doneEvent = nullptr;
-
-        ~FinalizeContext() {
-            writer.Reset();
-            dxgi.Reset();
-            if (doneEvent) {
-                CloseHandle(doneEvent);
-                doneEvent = nullptr;
-            }
-        }
-    };
-
-    auto ctx = std::make_shared<FinalizeContext>();
-    ctx->writer = std::move(localWriter);
-    ctx->dxgi = std::move(localDxgi);
-    ctx->doneEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-
-    if (!ctx->doneEvent) {
-        ctx->writer->Flush(static_cast<DWORD>(MF_SINK_WRITER_ALL_STREAMS));
-        ctx->writer->Finalize();
-        return;
-    }
-
-    std::thread finalizeThread([ctx]() {
-        const HRESULT comHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        try {
-            if (ctx->writer) {
-                ctx->writer->Flush(static_cast<DWORD>(MF_SINK_WRITER_ALL_STREAMS));
-                ctx->writer->Finalize();
-                ctx->writer.Reset();
-            }
-            ctx->dxgi.Reset();
-        } catch (...) {
-        }
-        SetEvent(ctx->doneEvent);
-        if (SUCCEEDED(comHr)) {
-            CoUninitialize();
-        }
-    });
-
-    constexpr DWORD kFinalizeTimeoutMs = 3000;
-    const DWORD waitResult = WaitForSingleObject(ctx->doneEvent, kFinalizeTimeoutMs);
-    if (waitResult == WAIT_OBJECT_0) {
-        lastStopTimedOut_.store(false, std::memory_order_release);
-        if (finalizeThread.joinable()) {
-            finalizeThread.join();
-        }
-    } else {
-        // Sürücü/MFT takılırsa arayüzü kilitleme; shared_ptr nesne yaşamını güvenle korur
-        lastStopTimedOut_.store(true, std::memory_order_release);
-        if (finalizeThread.joinable()) {
-            finalizeThread.detach();
-        }
+        if (session) session->audio.SetPaused(false);
     }
 }
 
 void Recorder::Stop() {
-    {
-        std::lock_guard<std::mutex> lock(stopThreadMutex_);
-        if (stopThread_.joinable()) {
-            stopThread_.join();
-        }
-    }
-
+    stopRequested_.store(true, std::memory_order_release);
     const bool wasRecording = recording_.exchange(false, std::memory_order_acq_rel);
     paused_.store(false, std::memory_order_release);
     stopping_.store(false, std::memory_order_release);
-    StopInternal(wasRecording);
+
+    std::shared_ptr<ActiveSession> session;
+    {
+        std::lock_guard<std::mutex> lock(sessionMutex_);
+        session = std::move(activeSession_);
+    }
+    if (!session) return;
+
+    LogStopStep(L"StopSync:Begin", true);
+    session->stopRequested.store(true, std::memory_order_release);
+    session->video.RequestStop();
+    session->audio.RequestStop();
+
+    auto signal = std::make_shared<TeardownSignal>();
+    signal->doneEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    RunSessionTeardownDetached(std::move(session), wasRecording, signal);
+
+    if (signal->doneEvent) {
+        const DWORD w = WaitForSingleObject(signal->doneEvent, kStopFinalizeTimeoutMs);
+        lastStopTimedOut_.store(w != WAIT_OBJECT_0, std::memory_order_release);
+        LogStopStep(w == WAIT_OBJECT_0 ? L"StopSync:Done" : L"StopSync:Timeout(2500ms)");
+    }
 }
 
 void Recorder::StopAsync(std::function<void()> onCompleted) {
-    if (!recording_.exchange(false, std::memory_order_acq_rel)) {
+    // 1. Önce atomik stopRequested_ bayrağını set et (kilit almadan anında tüm yazımları kes)
+    stopRequested_.store(true, std::memory_order_release);
+    const bool wasRecording = recording_.exchange(false, std::memory_order_acq_rel);
+    paused_.store(false, std::memory_order_release);
+
+    std::shared_ptr<ActiveSession> session;
+    {
+        std::lock_guard<std::mutex> lock(sessionMutex_);
+        session = std::move(activeSession_);
+    }
+
+    if (!wasRecording || !session) {
         stopping_.store(false, std::memory_order_release);
         if (onCompleted) {
             onCompleted();
@@ -441,38 +517,70 @@ void Recorder::StopAsync(std::function<void()> onCompleted) {
         return;
     }
 
-    paused_.store(false, std::memory_order_release);
     stopping_.store(true, std::memory_order_release);
+    lastStopTimedOut_.store(false, std::memory_order_release);
 
-    std::lock_guard<std::mutex> lock(stopThreadMutex_);
-    if (stopThread_.joinable()) {
-        stopThread_.join();
-    }
+    LogStopStep(L"StopAsync:Begin", true);
 
-    stopThread_ = std::thread([this, cb = std::move(onCompleted)]() {
-        const HRESULT comHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    // 2. Capture döngülerine kilitsiz erken durdurma sinyali gönder
+    session->stopRequested.store(true, std::memory_order_release);
+    session->video.RequestStop();
+    session->audio.RequestStop();
 
-        // Hata veya istisna olsa bile UI bildirimini kesin olarak tetikle
-        struct FinishGuard {
-            std::atomic<bool>& stoppingFlag;
-            const std::function<void()>& callback;
-            HRESULT comResult;
-            ~FinishGuard() {
-                stoppingFlag.store(false, std::memory_order_release);
-                if (SUCCEEDED(comResult)) {
-                    CoUninitialize();
-                }
-                if (callback) {
-                    callback();
-                }
-            }
-        } guard{ stopping_, cb, comHr };
+    // 3. VideoStop + AudioStop + Flush + Finalize tamamen detached worker'da çalışır;
+    //    2.5 sn içinde bitmezse arayüze derhal WM_APP_STOP_FINISHED bildirimi gönderilir
+    auto signal = std::make_shared<TeardownSignal>();
+    signal->doneEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    RunSessionTeardownDetached(std::move(session), true, signal);
 
-        try {
-            StopInternal(true);
-        } catch (...) {
+    auto alive = aliveToken_;
+    std::thread([this, alive, signal, cb = std::move(onCompleted)]() {
+        bool timedOut = false;
+        if (signal && signal->doneEvent) {
+            const DWORD w = WaitForSingleObject(signal->doneEvent, kStopFinalizeTimeoutMs);
+            timedOut = (w != WAIT_OBJECT_0);
         }
-    });
+
+        if (timedOut) {
+            LogStopStep(L"StopAsync:Timeout(2500ms) -> NotifyUI");
+        } else {
+            LogStopStep(L"StopAsync:Completed -> NotifyUI");
+        }
+
+        if (alive && alive->load(std::memory_order_acquire)) {
+            lastStopTimedOut_.store(timedOut, std::memory_order_release);
+            stopping_.store(false, std::memory_order_release);
+            if (cb) {
+                cb();
+            }
+        }
+    }).detach();
+}
+
+void Recorder::ForceResetStoppingState() noexcept {
+    stopRequested_.store(true, std::memory_order_release);
+    recording_.store(false, std::memory_order_release);
+    paused_.store(false, std::memory_order_release);
+    stopping_.store(false, std::memory_order_release);
+    lastStopTimedOut_.store(true, std::memory_order_release);
+    LogStopStep(L"Watchdog(4000ms):ForceResetStoppingState");
+}
+
+void Recorder::SetAudioGains(float loopbackGain, float micGain) noexcept {
+    std::lock_guard<std::mutex> lock(sessionMutex_);
+    if (activeSession_) {
+        activeSession_->audio.SetGains(loopbackGain, micGain);
+    }
+}
+
+float Recorder::GetLoopbackLevel() const noexcept {
+    std::lock_guard<std::mutex> lock(sessionMutex_);
+    return activeSession_ ? activeSession_->audio.GetLoopbackLevel() : 0.0f;
+}
+
+float Recorder::GetMicLevel() const noexcept {
+    std::lock_guard<std::mutex> lock(sessionMutex_);
+    return activeSession_ ? activeSession_->audio.GetMicLevel() : 0.0f;
 }
 
 int64_t Recorder::GetActiveTimeHns() const {
@@ -486,14 +594,22 @@ int64_t Recorder::ActiveTimeAtHns(int64_t rawNowHns) const {
     return active > 0 ? active : 0;
 }
 
-void Recorder::OnVideoFrame(ID3D11Texture2D* nv12Texture, int64_t captureTimeHns) {
-    if (!recording_.load(std::memory_order_acquire) || paused_.load(std::memory_order_acquire)) {
+void Recorder::OnVideoFrame(
+    const std::shared_ptr<ActiveSession>& session,
+    ID3D11Texture2D* nv12Texture,
+    int64_t captureTimeHns)
+{
+    if (!session ||
+        session->stopRequested.load(std::memory_order_acquire) ||
+        stopRequested_.load(std::memory_order_acquire) ||
+        !recording_.load(std::memory_order_acquire) ||
+        paused_.load(std::memory_order_acquire))
+    {
         return;
     }
 
     int64_t ptsHns = ActiveTimeAtHns(captureTimeHns);
 
-    // Hedef FPS sınırlaması (ör. 144Hz monitörde 60 FPS kayıt yaparken fazla kareleri düşür)
     const int64_t minIntervalHns = (frameDurationHns_ * 85) / 100;
     if (hasLastVideoPts_ && (ptsHns - lastVideoPtsHns_) < minIntervalHns) {
         droppedVideoFrames_.fetch_add(1, std::memory_order_relaxed);
@@ -526,18 +642,36 @@ void Recorder::OnVideoFrame(ID3D11Texture2D* nv12Texture, int64_t captureTimeHns
     sample->SetSampleTime(ptsHns);
     sample->SetSampleDuration(frameDurationHns_);
 
-    std::lock_guard<std::mutex> lock(writerMutex_);
-    if (sinkWriter_ && recording_.load(std::memory_order_acquire)) {
-        if (SUCCEEDED(sinkWriter_->WriteSample(videoStreamIndex_, sample.Get()))) {
+    // Durdurma veya eş zamanlı ses yazımı sırasında asla bloklama: try_to_lock
+    std::unique_lock<std::mutex> lock(session->writerMutex, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        droppedVideoFrames_.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+
+    if (session->sinkWriter &&
+        !session->stopRequested.load(std::memory_order_acquire) &&
+        recording_.load(std::memory_order_acquire))
+    {
+        if (SUCCEEDED(session->sinkWriter->WriteSample(session->videoStreamIndex, sample.Get()))) {
             encodedVideoFrames_.fetch_add(1, std::memory_order_relaxed);
         }
     }
 }
 
 void Recorder::OnAudioChunk(
-    const int16_t* pcmStereo, uint32_t frames, int64_t ptsHns, int64_t durationHns)
+    const std::shared_ptr<ActiveSession>& session,
+    const int16_t* pcmStereo,
+    uint32_t frames,
+    int64_t ptsHns,
+    int64_t durationHns)
 {
-    if (!recording_.load(std::memory_order_acquire) || !hasAudioStream_) {
+    if (!session ||
+        !session->hasAudioStream ||
+        session->stopRequested.load(std::memory_order_acquire) ||
+        stopRequested_.load(std::memory_order_acquire) ||
+        !recording_.load(std::memory_order_acquire))
+    {
         return;
     }
 
@@ -563,9 +697,17 @@ void Recorder::OnAudioChunk(
     sample->SetSampleTime(ptsHns);
     sample->SetSampleDuration(durationHns);
 
-    std::lock_guard<std::mutex> lock(writerMutex_);
-    if (sinkWriter_ && recording_.load(std::memory_order_acquire)) {
-        sinkWriter_->WriteSample(audioStreamIndex_, sample.Get());
+    // Kilit çakışmasında asla sonsuz bekleme: try_to_lock
+    std::unique_lock<std::mutex> lock(session->writerMutex, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        return;
+    }
+
+    if (session->sinkWriter &&
+        !session->stopRequested.load(std::memory_order_acquire) &&
+        recording_.load(std::memory_order_acquire))
+    {
+        session->sinkWriter->WriteSample(session->audioStreamIndex, sample.Get());
     }
 }
 

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Haberler &amp; Sürümler — Kaptiv</title>
-  <meta name="description" content="Kaptiv güncelleme duyuruları, WinShot'tan Kaptiv'e geçiş, sürüm notları ve tüm eski sürümler arşivi (v1.0.3, v1.0.2, v1.0.1, v1.0.0).">
+  <meta name="description" content="Kaptiv güncelleme duyuruları, sürüm notları ve tüm eski sürümler arşivi (v1.0.4, v1.0.3, v1.0.2, v1.0.1, v1.0.0).">
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/style.css">
 </head>
@@ -14,7 +14,7 @@
       <a class="brand" href="index.html">
         <img class="brand-logo" src="assets/logo.svg" alt="Kaptiv" width="26" height="26">
         <span>Kaptiv</span>
-        <span class="brand-ver">v1.0.3</span>
+        <span class="brand-ver">v1.0.4</span>
       </a>
 
       <nav class="nav-links" aria-label="Ana menü">
@@ -40,7 +40,7 @@
       <a class="nav-link" href="download.html">İndir</a>
       <a class="nav-link active" href="changelog.html">Haberler &amp; Sürümler</a>
       <a class="nav-link" href="about.html">Hakkında</a>
-      <a class="btn btn-primary btn-sm" href="downloads/kaptiv.exe" download="kaptiv.exe">Kaptiv v1.0.3 İndir (.exe)</a>
+      <a class="btn btn-primary btn-sm" href="downloads/kaptiv.exe" download="kaptiv.exe">Kaptiv v1.0.4 İndir (.exe)</a>
     </div>
   </header>
 
@@ -68,23 +68,23 @@
           <article class="card reveal">
             <div class="news-date">
               <span>22 Aralık 2026</span>
-              <span class="badge-latest">v1.0.3</span>
+              <span class="badge-latest">v1.0.4</span>
             </div>
-            <h3>WinShot Artık Kaptiv! + Kalıcı Ayarlar ve Tek Tık PNG</h3>
+            <h3>"Sonlandırılıyor..." Takılmasına Kökten Çözüm ve 4 sn UI Watchdog</h3>
             <p>
-              <code>v1.0.3</code> sürümüyle birlikte uygulamamız <strong>Kaptiv</strong> (<code>kaptiv.exe</code>) adıyla ve yeni minimalist vizör logosuyla yoluna devam ediyor.
-              Ayrıca <code>kaptiv.ini</code> ile kalıcı ayarlar ve global <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> ile kayıpsız PNG ekran görüntüsü + pano kopyalama eklendi.
+              <code>v1.0.4</code> ile durdurma hattı tamamen kilitlenmesiz (deadlock-proof) hâle getirildi: <code>try_to_lock</code> korumalı yazım, izole oturum ömrü, ayrılmış iş parçacığında <strong>2.5 saniye</strong> <code>Flush</code>/<code>Finalize</code> zaman aşımı, <strong>4 saniye</strong> arayüz güvenlik zamanlayıcısı ve adım adım tanı günlüğü eklendi.
             </p>
           </article>
 
           <article class="card reveal">
             <div class="news-date">
               <span>22 Aralık 2026</span>
-              <span class="badge-archive">v1.0.2</span>
+              <span class="badge-archive">v1.0.3</span>
             </div>
-            <h3>Başlat Menüsü Kısayolu ve Dahili WinHTTP Güncelleyici</h3>
+            <h3>WinShot Artık Kaptiv! + Kalıcı Ayarlar ve Tek Tık PNG</h3>
             <p>
-              <em>(WinShot olarak yayınlandı.)</em> Kurulumsuz taşınabilir ikiliye otomatik Başlat Menüsü kısayolu ve arayüz içi <strong>Güncellemeler</strong> sekmesiyle GitHub Releases üzerinden kendi kendini güncelleme eklendi.
+              <code>v1.0.3</code> sürümüyle birlikte uygulamamız <strong>Kaptiv</strong> (<code>kaptiv.exe</code>) adıyla ve yeni minimalist vizör logosuyla yoluna devam ediyor.
+              Ayrıca <code>kaptiv.ini</code> ile kalıcı ayarlar ve global <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> ile kayıpsız PNG ekran görüntüsü + pano kopyalama eklendi.
             </p>
           </article>
         </div>
@@ -101,12 +101,46 @@
         </div>
 
         <div class="archive-list">
-          <!-- v1.0.3 -->
+          <!-- v1.0.4 -->
           <article class="archive-card latest reveal">
             <div>
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                <h3 style="font-size:1.25rem;margin:0;">Kaptiv v1.0.3</h3>
+                <h3 style="font-size:1.25rem;margin:0;">Kaptiv v1.0.4</h3>
                 <span class="badge-latest">En Güncel</span>
+              </div>
+              <div class="archive-meta">
+                <span>Tarih: 22.12.2026</span>
+                <span>·</span>
+                <span>Boyut: 366.0 KB (374.784 bayt)</span>
+                <span>·</span>
+                <span>Windows 10 x64 (/MT)</span>
+              </div>
+              <ul class="release-list">
+                <li><strong>"Sonlandırılıyor..." takılmasına kök çözüm:</strong> <code>stopRequested_</code> ve kilitsiz <code>RequestStop()</code> çağrısıyla WGC/WASAPI akışı anında kesilir</li>
+                <li><code>VideoPipeline::OnFrameArrived</code> kilit-tersine dönmesi kaldırıldı; <code>WriteSample</code> çağrılarında bloke etmeyen <code>std::try_to_lock</code></li>
+                <li>İzole <code>ActiveSession</code> + ayrılmış (detached) iş parçacığında <strong>2.5 sn</strong> <code>Flush</code>/<code>Finalize</code> zaman aşımı ve garantili <code>WM_APP_STOP_FINISHED</code></li>
+                <li>Arayüzde <strong>4 sn</strong> watchdog zamanlayıcısı (<code>SetTimer</code>) ile "Hazır" durumuna kesin geri dönüş garantisi</li>
+                <li><code>%APPDATA%\Kaptiv\kaptiv_debug.log</code> ve <code>OutputDebugStringW</code> adım adım durdurma tanı günlüğü</li>
+                <li>SHA-256: <code style="font-size:0.75rem;">86C5A250...39E1D257</code></li>
+              </ul>
+            </div>
+
+            <div class="archive-actions">
+              <a class="btn btn-primary" href="downloads/archive/kaptiv-v1.0.4.exe" download="kaptiv-v1.0.4.exe">
+                v1.0.4 İndir (366.0 KB)
+              </a>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/narqalreal-2/Kaptiv/releases/tag/v1.0.4" target="_blank" rel="noopener">
+                GitHub Release Sayfası
+              </a>
+            </div>
+          </article>
+
+          <!-- v1.0.3 -->
+          <article class="archive-card reveal">
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <h3 style="font-size:1.2rem;margin:0;">Kaptiv v1.0.3</h3>
+                <span class="badge-archive">Arşiv</span>
               </div>
               <div class="archive-meta">
                 <span>Tarih: 22.12.2026</span>
@@ -126,7 +160,7 @@
             </div>
 
             <div class="archive-actions">
-              <a class="btn btn-primary" href="downloads/archive/kaptiv-v1.0.3.exe" download="kaptiv-v1.0.3.exe">
+              <a class="btn btn-secondary" href="downloads/archive/kaptiv-v1.0.3.exe" download="kaptiv-v1.0.3.exe">
                 v1.0.3 İndir (358.5 KB)
               </a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/narqalreal-2/Kaptiv/releases/tag/v1.0.3" target="_blank" rel="noopener">
@@ -236,7 +270,7 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <div><strong>Kaptiv v1.0.3</strong> — Windows 10 (64-bit) için saf performans odaklı ekran kaydedici.</div>
+      <div><strong>Kaptiv v1.0.4</strong> — Windows 10 (64-bit) için saf performans odaklı ekran kaydedici.</div>
       <div class="footer-links">
         <a href="index.html">Ana Sayfa</a>
         <a href="download.html">İndir</a>

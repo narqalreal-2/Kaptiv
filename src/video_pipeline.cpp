@@ -488,8 +488,13 @@ void VideoPipeline::OnFrameArrived(
     const wgc::Direct3D11CaptureFramePool& sender,
     const winrt::Windows::Foundation::IInspectable&)
 {
-    std::lock_guard<std::mutex> lock(callbackMutex_);
+    // Durdurma istendiyse kilit bile almadan hemen dön
     if (!active_.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    std::unique_lock<std::mutex> lock(callbackMutex_, std::try_to_lock);
+    if (!lock.owns_lock() || !active_.load(std::memory_order_acquire)) {
         return;
     }
 
@@ -616,11 +621,16 @@ void VideoPipeline::OnFrameArrived(
         return;
     }
 
-    // WGC karesini hemen havuza iade et, sadece NV12 GPU dokusunu kodlayıcıya ilet
+    // WGC karesini hemen havuza iade et
     frameGuard.CloseNow();
 
-    if (onFrame_) {
-        onFrame_(slot.texture.Get(), captureTimeHns);
+    // NV12 dokusu ve callback kopyasını alıp callbackMutex_'i WriteSample öncesinde bırak (kilit terslenmesi önlenir)
+    ComPtr<ID3D11Texture2D> outTex = slot.texture;
+    FrameCallback cb = onFrame_;
+    lock.unlock();
+
+    if (active_.load(std::memory_order_acquire) && cb && outTex) {
+        cb(outTex.Get(), captureTimeHns);
     }
 }
 

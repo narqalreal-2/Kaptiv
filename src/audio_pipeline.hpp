@@ -44,6 +44,7 @@ public:
 
     void Start();
     void SetPaused(bool paused) noexcept { paused_.store(paused, std::memory_order_release); }
+    void RequestStop() noexcept { running_.store(false, std::memory_order_release); }
     void Stop();
 
     void SetGains(float loopbackGain, float micGain) noexcept {
