@@ -1,5 +1,7 @@
 #include "version.hpp"
 #include "common.hpp"
+#include "settings.hpp"
+#include "screenshot.hpp"
 #include "audio_pipeline.hpp"
 #include "recorder.hpp"
 #include "updater.hpp"
@@ -56,6 +58,7 @@ constexpr UINT ID_TIMER_VU = 11;
 
 constexpr int ID_HOTKEY_TOGGLE_REC = 100;
 constexpr int ID_HOTKEY_TOGGLE_PAUSE = 101;
+constexpr int ID_HOTKEY_SCREENSHOT = 102;
 
 // Sekme Butonları
 constexpr int IDC_TAB_RECORD = 190;
@@ -78,7 +81,8 @@ constexpr int IDC_BTN_BROWSE = 213;
 constexpr int IDC_BTN_OPEN_FOLDER = 214;
 constexpr int IDC_BTN_START_STOP = 215;
 constexpr int IDC_BTN_PAUSE = 216;
-constexpr int IDC_BTN_TRAY = 217;
+constexpr int IDC_BTN_SCREENSHOT = 217;
+constexpr int IDC_BTN_TRAY = 218;
 
 // Güncellemeler Sekmesi Kontrolleri
 constexpr int IDC_EDIT_RELEASE_NOTES = 240;
@@ -89,8 +93,9 @@ constexpr int IDC_BTN_ADD_STARTMENU = 243;
 constexpr UINT IDM_TRAY_SHOW = 301;
 constexpr UINT IDM_TRAY_REC = 302;
 constexpr UINT IDM_TRAY_PAUSE = 303;
-constexpr UINT IDM_TRAY_OPEN_FOLDER = 304;
-constexpr UINT IDM_TRAY_EXIT = 305;
+constexpr UINT IDM_TRAY_SCREENSHOT = 304;
+constexpr UINT IDM_TRAY_OPEN_FOLDER = 305;
+constexpr UINT IDM_TRAY_EXIT = 306;
 
 // Koyu Tema Renk Paleti
 constexpr COLORREF kColWindowBg      = RGB(20, 22, 26);    // #14161A
@@ -235,6 +240,7 @@ struct AppState {
     HWND btnOpenFolder = nullptr;
     HWND btnStartStop = nullptr;
     HWND btnPause = nullptr;
+    HWND btnScreenshot = nullptr;
     HWND btnTray = nullptr;
 
     // Güncellemeler sekmesi kontrolleri
@@ -264,6 +270,10 @@ struct AppState {
     std::wstring lastMessage;
     std::wstring pendingStopMessage;
     std::wstring audioWarning;
+    std::wstring screenshotNotice;
+    ULONGLONG screenshotNoticeUntil = 0;
+    AppSettings settings{};
+    bool uiReady = false;
 
     // Güncelleme & Başlat Menüsü durumu
     bool updateBusy = false;
@@ -362,6 +372,95 @@ void RefreshStartMenuStatus(AppState& app) {
         app.startMenuStatusText = L"✓ Başlat Menüsünde kayıtlı (WinShot.lnk bu dosyayı gösteriyor)";
     } else {
         app.startMenuStatusText = L"Başlat Menüsü kısayolu güncel değil veya bulunamadı.";
+    }
+}
+
+void SelectComboByDeviceId(HWND cb, const std::vector<AudioDeviceInfo>& list, const std::wstring& targetId) {
+    for (size_t i = 0; i < list.size(); ++i) {
+        if (list[i].id == targetId) {
+            SendMessageW(cb, CB_SETCURSEL, static_cast<WPARAM>(i), 0);
+            return;
+        }
+    }
+}
+
+void ApplyLoadedSettingsToUi(AppState& app) {
+    const auto& s = app.settings;
+    if (s.resolutionIndex >= 0 && static_cast<size_t>(s.resolutionIndex) < std::size(kResolutions)) {
+        SendMessageW(app.cbRes, CB_SETCURSEL, static_cast<WPARAM>(s.resolutionIndex), 0);
+    }
+    if (s.fpsIndex >= 0 && static_cast<size_t>(s.fpsIndex) < std::size(kFpsOptions)) {
+        SendMessageW(app.cbFps, CB_SETCURSEL, static_cast<WPARAM>(s.fpsIndex), 0);
+    }
+    if (s.bitrateIndex >= 0 && static_cast<size_t>(s.bitrateIndex) < std::size(kBitrateKbpsOptions)) {
+        SendMessageW(app.cbBitrate, CB_SETCURSEL, static_cast<WPARAM>(s.bitrateIndex), 0);
+    }
+    if (s.sysGainIndex >= 0 && static_cast<size_t>(s.sysGainIndex) < std::size(kSysGainOptions)) {
+        SendMessageW(app.cbSysGain, CB_SETCURSEL, static_cast<WPARAM>(s.sysGainIndex), 0);
+    }
+    if (s.micGainIndex >= 0 && static_cast<size_t>(s.micGainIndex) < std::size(kMicGainOptions)) {
+        SendMessageW(app.cbMicGain, CB_SETCURSEL, static_cast<WPARAM>(s.micGainIndex), 0);
+    }
+
+    SelectComboByDeviceId(app.cbLoopback, app.loopbackDevices, s.loopbackDeviceId);
+    SelectComboByDeviceId(app.cbMic, app.micDevices, s.micDeviceId);
+
+    const CaptureSourceType wantType = (s.sourceType == 1) ? CaptureSourceType::Window : CaptureSourceType::Monitor;
+    for (size_t i = 0; i < app.sources.size(); ++i) {
+        if (app.sources[i].type == wantType) {
+            SendMessageW(app.cbSource, CB_SETCURSEL, static_cast<WPARAM>(i), 0);
+            break;
+        }
+    }
+}
+
+void PersistCurrentSettings(AppState& app) {
+    if (!app.uiReady) return;
+
+    app.settings.outputFolder = app.outputFolder;
+    app.settings.resolutionIndex = static_cast<int>(SendMessageW(app.cbRes, CB_GETCURSEL, 0, 0));
+    app.settings.fpsIndex = static_cast<int>(SendMessageW(app.cbFps, CB_GETCURSEL, 0, 0));
+    app.settings.bitrateIndex = static_cast<int>(SendMessageW(app.cbBitrate, CB_GETCURSEL, 0, 0));
+    app.settings.loopbackDeviceId = GetSelectedLoopbackId(app);
+    app.settings.micDeviceId = GetSelectedMicId(app);
+    app.settings.sysGainIndex = static_cast<int>(SendMessageW(app.cbSysGain, CB_GETCURSEL, 0, 0));
+    app.settings.micGainIndex = static_cast<int>(SendMessageW(app.cbMicGain, CB_GETCURSEL, 0, 0));
+
+    const LRESULT srcIdx = SendMessageW(app.cbSource, CB_GETCURSEL, 0, 0);
+    if (srcIdx >= 0 && static_cast<size_t>(srcIdx) < app.sources.size()) {
+        app.settings.sourceType = (app.sources[static_cast<size_t>(srcIdx)].type == CaptureSourceType::Window) ? 1 : 0;
+    }
+
+    if (app.hwnd && !IsIconic(app.hwnd) && IsWindowVisible(app.hwnd)) {
+        RECT wr{};
+        if (GetWindowRect(app.hwnd, &wr)) {
+            app.settings.windowX = wr.left;
+            app.settings.windowY = wr.top;
+        }
+    }
+
+    SaveSettings(app.settings);
+}
+
+void TakeScreenshot(AppState& app) {
+    CaptureSource src{};
+    const LRESULT srcIdx = SendMessageW(app.cbSource, CB_GETCURSEL, 0, 0);
+    if (srcIdx >= 0 && static_cast<size_t>(srcIdx) < app.sources.size()) {
+        src = app.sources[static_cast<size_t>(srcIdx)];
+    }
+
+    const ScreenshotResult res = CaptureScreenshotPng(src, app.outputFolder, app.hwnd);
+    if (res.success) {
+        if (res.copiedToClipboard) {
+            app.screenshotNotice = L"Ekran görüntüsü kaydedildi ve panoya kopyalandı: " + res.fileName;
+        } else {
+            app.screenshotNotice = L"Ekran görüntüsü kaydedildi: " + res.fileName;
+        }
+        app.screenshotNoticeUntil = GetTickCount64() + 5500;
+        app.lastMessage = app.screenshotNotice;
+        InvalidateRect(app.hwnd, &app.rcStatusCard, FALSE);
+    } else {
+        MessageBoxW(app.hwnd, res.errorMessage.c_str(), L"WinShot — Ekran Görüntüsü Hatası", MB_ICONERROR);
     }
 }
 
@@ -592,14 +691,14 @@ void UpdateUiState(AppState& app) {
     if (stopping) {
         SetWindowTextW(app.btnStartStop, L"Sonlandırılıyor...");
     } else if (st.recording) {
-        SetWindowTextW(app.btnStartStop, L"Kaydı Durdur (Ctrl+Shift+R)");
+        SetWindowTextW(app.btnStartStop, L"Durdur (Ctrl+Shift+R)");
     } else {
-        SetWindowTextW(app.btnStartStop, L"Kaydı Başlat (Ctrl+Shift+R)");
+        SetWindowTextW(app.btnStartStop, L"Başlat (Ctrl+Shift+R)");
     }
 
     EnableWindow(app.btnPause, (st.recording && !stopping) ? TRUE : FALSE);
-    SetWindowTextW(app.btnPause,
-        st.paused ? L"Devam Et (Ctrl+Shift+P)" : L"Duraklat (Ctrl+Shift+P)");
+    SetWindowTextW(app.btnPause, st.paused ? L"Devam Et" : L"Duraklat");
+    EnableWindow(app.btnScreenshot, TRUE);
 
     // Güncelleme sekmesi butonları
     EnableWindow(app.btnCheckUpdate, app.updateBusy ? FALSE : TRUE);
@@ -789,6 +888,7 @@ void ShowTrayMenu(AppState& app) {
     const bool stopping = app.recorder->IsStopping();
 
     AppendMenuW(menu, MF_STRING, IDM_TRAY_SHOW, visible ? L"Pencereyi Gizle" : L"Pencereyi Göster");
+    AppendMenuW(menu, MF_STRING, IDM_TRAY_SCREENSHOT, L"Ekran Görüntüsü Al (Ctrl+Shift+S)");
     AppendMenuW(menu, MF_STRING, IDM_TRAY_OPEN_FOLDER, L"Kayıtlar Klasörünü Aç");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (stopping ? MF_GRAYED : 0), IDM_TRAY_REC,
@@ -983,6 +1083,10 @@ void DrawOwnerDrawButton(AppState& app, const DRAWITEMSTRUCT* dis) {
             borderCol = RGB(74, 222, 128);
             textCol = RGB(255, 255, 255);
         }
+    } else if (id == IDC_BTN_SCREENSHOT) {
+        fillCol = pressed ? RGB(15, 118, 110) : (hovered ? RGB(20, 184, 166) : RGB(13, 148, 136));
+        borderCol = RGB(45, 212, 191);
+        textCol = RGB(255, 255, 255);
     } else if (id == IDC_BTN_PAUSE) {
         if (disabled) {
             fillCol = RGB(30, 34, 42);
@@ -1235,6 +1339,7 @@ void PaintMainWindow(AppState& app) {
         std::wstring line1;
         std::wstring line2;
         COLORREF line2Color = kColTextMuted;
+        const bool showShotNotice = (!app.screenshotNotice.empty() && GetTickCount64() < app.screenshotNoticeUntil);
 
         if (stopping) {
             line1 = L"Sonlandırılıyor...   ·   fMP4 parçaları diske yazılıyor";
@@ -1256,7 +1361,10 @@ void PaintMainWindow(AppState& app) {
                 st.encoderName.c_str());
             line1 = buf;
 
-            if (hasWarning) {
+            if (showShotNotice) {
+                line2 = app.screenshotNotice;
+                line2Color = kColTextGreen;
+            } else if (hasWarning) {
                 line2 = L"Ses Uyarısı: " + app.audioWarning;
                 line2Color = kColTextWarning;
             } else {
@@ -1264,13 +1372,16 @@ void PaintMainWindow(AppState& app) {
             }
         } else {
             line1 = L"Hazır   ·   " WINSHOT_VERSION_TAG L"   ·   " + st.encoderName;
-            if (hasWarning) {
+            if (showShotNotice) {
+                line2 = app.screenshotNotice;
+                line2Color = kColTextGreen;
+            } else if (hasWarning) {
                 line2 = L"Ses Uyarısı: " + app.audioWarning;
                 line2Color = kColTextWarning;
             } else if (!app.lastMessage.empty()) {
                 line2 = app.lastMessage;
             } else {
-                line2 = L"Kısayollar: Ctrl+Shift+R (Başlat/Durdur)  ·  Ctrl+Shift+P (Duraklat)";
+                line2 = L"Kısayollar: Ctrl+Shift+R (Kayıt) · Ctrl+Shift+P (Duraklat) · Ctrl+Shift+S (PNG)";
             }
         }
 
@@ -1404,16 +1515,17 @@ void CreateControls(AppState& app) {
     app.btnOpenFolder = addRec(makeModernBtn(L"Kayıtlar", ctrlX + 292, y, 78, 24, IDC_BTN_OPEN_FOLDER));
 
     y = 396;
-    app.btnStartStop = addRec(makeModernBtn(L"Kaydı Başlat (Ctrl+Shift+R)", 16, y, 224, 36, IDC_BTN_START_STOP));
-    app.btnPause = addRec(makeModernBtn(L"Duraklat (Ctrl+Shift+P)", 248, y, 178, 36, IDC_BTN_PAUSE));
-    app.btnTray = addRec(makeModernBtn(L"Tepsiye Küçült", 434, y, 114, 36, IDC_BTN_TRAY));
+    app.btnStartStop = addRec(makeModernBtn(L"Başlat (Ctrl+Shift+R)", 16, y, 184, 36, IDC_BTN_START_STOP));
+    app.btnPause = addRec(makeModernBtn(L"Duraklat", 206, y, 88, 36, IDC_BTN_PAUSE));
+    app.btnScreenshot = addRec(makeModernBtn(L"Ekran Görüntüsü (PNG)", 300, y, 168, 36, IDC_BTN_SCREENSHOT));
+    app.btnTray = addRec(makeModernBtn(L"Tepsiye", 474, y, 74, 36, IDC_BTN_TRAY));
 
     // ==================== GÜNCELLEMELER SEKMESİ ====================
     const wchar_t* defaultNotes =
         L"WinShot " WINSHOT_VERSION_TAG L" kurulu.\r\n"
-        L"- Başlat Menüsü otomatik kısayolu (WinShot.lnk)\r\n"
-        L"- Dahili GitHub Releases WinHTTP otomatik güncelleyici\r\n"
-        L"- Tam taşınabilir statik /MT derleme (harici DLL gerektirmez)\r\n\r\n"
+        L"- Kalıcı ayarlar (winshot.ini — klasör, ses, kazanç, FPS, bitrate, konum)\r\n"
+        L"- Tek tıkla kayıpsız PNG ekran görüntüsü + pano kopyalama (Ctrl+Shift+S)\r\n"
+        L"- Başlat Menüsü otomatik kısayolu (WinShot.lnk) ve WinHTTP güncelleyici\r\n\r\n"
         L"Yeni sürümleri denetlemek için \"Güncellemeleri Kontrol Et\" butonuna tıklayın.";
     app.editReleaseNotes = addUpd(makeCtrl(
         L"EDIT", defaultNotes,
@@ -1482,15 +1594,22 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 
         EnableDarkTitleBar(hwnd);
 
-        // İlk açılışta Başlat Menüsü kısayolunu otomatik oluştur/güncelle
-        std::wstring shortcutErr;
-        EnsureStartMenuShortcut(false, shortcutErr);
+        // Kalıcı ayarları (winshot.ini) yükle
+        app->outputFolder = app->settings.outputFolder.empty()
+            ? GetDefaultVideosFolder()
+            : app->settings.outputFolder;
+
+        if (app->settings.autoStartMenuShortcut) {
+            std::wstring shortcutErr;
+            EnsureStartMenuShortcut(false, shortcutErr);
+        }
         RefreshStartMenuStatus(*app);
 
-        app->outputFolder = GetDefaultVideosFolder();
         app->recorder = std::make_unique<Recorder>();
         app->audioMonitor = std::make_unique<AudioMonitor>();
         CreateControls(*app);
+        ApplyLoadedSettingsToUi(*app);
+        app->uiReady = true;
 
         const HINSTANCE hInst = GetModuleHandleW(nullptr);
         app->trayIcon = static_cast<HICON>(LoadImageW(
@@ -1511,6 +1630,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 
         RegisterHotKey(hwnd, ID_HOTKEY_TOGGLE_REC, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'R');
         RegisterHotKey(hwnd, ID_HOTKEY_TOGGLE_PAUSE, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'P');
+        RegisterHotKey(hwnd, ID_HOTKEY_SCREENSHOT, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'S');
 
         SetTimer(hwnd, ID_TIMER_UI, 450, nullptr);
         SetTimer(hwnd, ID_TIMER_VU, 40, nullptr);
@@ -1600,12 +1720,19 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         } else if (wParam == ID_HOTKEY_TOGGLE_PAUSE) {
             app->recorder->TogglePause();
             UpdateUiState(*app);
+        } else if (wParam == ID_HOTKEY_SCREENSHOT) {
+            TakeScreenshot(*app);
         }
         return 0;
 
     case WM_TIMER:
         if (!app) break;
         if (wParam == ID_TIMER_UI) {
+            if (app->screenshotNoticeUntil != 0 && GetTickCount64() >= app->screenshotNoticeUntil) {
+                app->screenshotNoticeUntil = 0;
+                app->screenshotNotice.clear();
+                InvalidateRect(hwnd, &app->rcStatusCard, FALSE);
+            }
             if (app->recorder->IsRecording() || app->recorder->IsStopping()) {
                 app->pulseOn = !app->pulseOn;
                 UpdateUiState(*app);
@@ -1753,6 +1880,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             const int id = LOWORD(wParam);
             if (id == IDC_COMBO_SYS_GAIN || id == IDC_COMBO_MIC_GAIN) {
                 ApplyLiveAudioGains(*app);
+                PersistCurrentSettings(*app);
                 return 0;
             }
             if (id == IDC_COMBO_LOOPBACK || id == IDC_COMBO_MIC) {
@@ -1761,6 +1889,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 InvalidateRect(app->vuLoopback, nullptr, FALSE);
                 InvalidateRect(app->vuMic, nullptr, FALSE);
                 RestartAudioPreview(*app);
+                PersistCurrentSettings(*app);
+                return 0;
+            }
+            if (id == IDC_COMBO_SOURCE || id == IDC_COMBO_RES || id == IDC_COMBO_FPS || id == IDC_COMBO_BITRATE) {
+                PersistCurrentSettings(*app);
                 return 0;
             }
         }
@@ -1780,6 +1913,8 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         case IDC_BTN_ADD_STARTMENU: {
             std::wstring err;
             if (SUCCEEDED(EnsureStartMenuShortcut(true, err))) {
+                app->settings.autoStartMenuShortcut = true;
+                PersistCurrentSettings(*app);
                 RefreshStartMenuStatus(*app);
                 UpdateUiState(*app);
                 MessageBoxW(hwnd, L"WinShot kısayolu Başlat Menüsüne eklendi.", L"WinShot", MB_ICONINFORMATION);
@@ -1788,19 +1923,29 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             }
             break;
         }
-        case IDC_BTN_REFRESH:
+        case IDC_BTN_REFRESH: {
+            const std::wstring prevLb = GetSelectedLoopbackId(*app);
+            const std::wstring prevMic = GetSelectedMicId(*app);
             PopulateSources(*app);
             PopulateAudioDevices(*app);
+            SelectComboByDeviceId(app->cbLoopback, app->loopbackDevices, prevLb);
+            SelectComboByDeviceId(app->cbMic, app->micDevices, prevMic);
             RestartAudioPreview(*app);
             break;
+        }
         case IDC_BTN_BROWSE: {
             auto folder = BrowseForFolder(hwnd);
             if (!folder.empty()) {
                 app->outputFolder = std::move(folder);
                 SetWindowTextW(app->editFolder, app->outputFolder.c_str());
+                PersistCurrentSettings(*app);
             }
             break;
         }
+        case IDC_BTN_SCREENSHOT:
+        case IDM_TRAY_SCREENSHOT:
+            TakeScreenshot(*app);
+            break;
         case IDC_BTN_OPEN_FOLDER:
         case IDM_TRAY_OPEN_FOLDER:
             OpenRecordingsFolder(*app);
@@ -1834,10 +1979,12 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 
     case WM_DESTROY:
         if (app) {
+            PersistCurrentSettings(*app);
             KillTimer(hwnd, ID_TIMER_UI);
             KillTimer(hwnd, ID_TIMER_VU);
             UnregisterHotKey(hwnd, ID_HOTKEY_TOGGLE_REC);
             UnregisterHotKey(hwnd, ID_HOTKEY_TOGGLE_PAUSE);
+            UnregisterHotKey(hwnd, ID_HOTKEY_SCREENSHOT);
             if (app->updateThread.joinable()) {
                 app->updateThread.join();
             }
@@ -1909,15 +2056,26 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     RegisterClassExW(&wc);
 
     AppState app{};
+    app.settings = LoadSettings(GetDefaultVideosFolder());
 
     const UINT sysDpi = GetDpiForSystem();
     RECT rc{ 0, 0, Scale(kWinW, sysDpi), Scale(kWinH, sysDpi) };
     constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
     AdjustWindowRectExForDpi(&rc, style, FALSE, 0, sysDpi);
 
+    int posX = CW_USEDEFAULT;
+    int posY = CW_USEDEFAULT;
+    if (app.settings.windowX != CW_USEDEFAULT && app.settings.windowY != CW_USEDEFAULT) {
+        POINT pt{ app.settings.windowX + 40, app.settings.windowY + 40 };
+        if (MonitorFromPoint(pt, MONITOR_DEFAULTTONULL) != nullptr) {
+            posX = app.settings.windowX;
+            posY = app.settings.windowY;
+        }
+    }
+
     HWND hwnd = CreateWindowExW(
         0, kWindowClassName, WINSHOT_APP_NAME_W L" " WINSHOT_VERSION_TAG, style,
-        CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left, rc.bottom - rc.top,
+        posX, posY, rc.right - rc.left, rc.bottom - rc.top,
         nullptr, nullptr, hInstance, &app);
 
     if (!hwnd) {

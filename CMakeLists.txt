@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(winshot VERSION 1.0.2 LANGUAGES CXX)
+project(winshot VERSION 1.0.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,6 +9,10 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_executable(winshot WIN32
     src/version.hpp
     src/common.hpp
+    src/settings.hpp
+    src/settings.cpp
+    src/screenshot.hpp
+    src/screenshot.cpp
     src/video_pipeline.hpp
     src/video_pipeline.cpp
     src/audio_pipeline.hpp
