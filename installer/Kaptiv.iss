@@ -1,9 +1,9 @@
-; WinShot v1.0 - Windows 10 (64-bit) Inno Setup Kurulum Betiği
+; Kaptiv v1.0.3 - Windows 10 (64-bit) Inno Setup Kurulum Betiği
 
-#define MyAppName "WinShot"
+#define MyAppName "Kaptiv"
 #define MyAppVersion "1.0.3"
-#define MyAppPublisher "WinShot"
-#define MyAppExeName "winshot.exe"
+#define MyAppPublisher "Kaptiv"
+#define MyAppExeName "kaptiv.exe"
 
 [Setup]
 AppId={{8E5F3A21-7C4B-4F92-9A61-3D2C8B7E4F10}
@@ -18,15 +18,15 @@ ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=admin
 OutputDir=..\build\installer
-OutputBaseFilename=WinShot_Setup
+OutputBaseFilename=Kaptiv_Setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-SetupIconFile=..\assets\winshot.ico
+SetupIconFile=..\assets\kaptiv.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} {#MyAppVersion}
 VersionInfoVersion={#MyAppVersion}
-VersionInfoDescription=WinShot Windows 10 Ekran Kaydedici Kurulumu
+VersionInfoDescription=Kaptiv Windows 10 Ekran Kaydedici Kurulumu
 MinVersion=10.0.18362
 
 [Languages]

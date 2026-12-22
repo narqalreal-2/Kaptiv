@@ -21,7 +21,7 @@ namespace Gdiplus {
 #define PW_RENDERFULLCONTENT 0x00000002
 #endif
 
-namespace winshot {
+namespace kaptiv {
 
 namespace {
 
@@ -196,7 +196,7 @@ ScreenshotResult CaptureScreenshotPng(
     SYSTEMTIME st{};
     GetLocalTime(&st);
     wchar_t fileNameBuf[128]{};
-    swprintf_s(fileNameBuf, L"WinShot_%04u%02u%02u_%02u%02u%02u.png",
+    swprintf_s(fileNameBuf, L"Kaptiv_%04u%02u%02u_%02u%02u%02u.png",
         st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     res.fileName = fileNameBuf;
     res.filePath = dir.empty() ? res.fileName : (dir + L"\\" + res.fileName);
@@ -226,4 +226,4 @@ ScreenshotResult CaptureScreenshotPng(
     return res;
 }
 
-} // namespace winshot
+} // namespace kaptiv

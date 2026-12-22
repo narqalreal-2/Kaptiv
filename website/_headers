@@ -1,6 +1,6 @@
-/downloads/winshot.exe
+/downloads/kaptiv.exe
   Content-Type: application/octet-stream
-  Content-Disposition: attachment; filename="winshot.exe"
+  Content-Disposition: attachment; filename="kaptiv.exe"
   Cache-Control: public, max-age=3600
 
 /downloads/archive/*

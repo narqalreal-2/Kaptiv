@@ -1,4 +1,4 @@
-// WinShot v1.0 — Minimal Etkileşimler (Mobil Menü, Canlı VU Maket, FAQ, SHA-256 Kopyalama)
+// Kaptiv v1.0.3 — Minimal Etkileşimler (Mobil Menü, Canlı VU Maket, FAQ, SHA-256 Kopyalama)
 (function () {
   "use strict";
 
@@ -31,7 +31,7 @@
     reveals.forEach((el) => el.classList.add("visible"));
   }
 
-  // 3. Ana Sayfa Canlı WinShot Arayüz Maketi (VU Metreler + Süre + Boyut)
+  // 3. Ana Sayfa Canlı Kaptiv Arayüz Maketi (VU Metreler + Süre + Boyut)
   const sysFill = document.getElementById("vuSysFill");
   const sysPeak = document.getElementById("vuSysPeak");
   const micFill = document.getElementById("vuMicFill");
@@ -77,7 +77,7 @@
       statusLine1.textContent =
         "KAYDEDİLİYOR  " + pad(h) + ":" + pad(m) + ":" + pad(s) +
         "  ·  " + mb + " MB  ·  Kare: " + frames;
-      statusLine2.textContent = "Çıktı: C:\\Users\\Videos\\WinShot_2026-12-22_18-55-10.mp4";
+      statusLine2.textContent = "Çıktı: C:\\Users\\Videos\\Kaptiv_20261222_214010.mp4";
     };
 
     recBtn.addEventListener("click", () => {

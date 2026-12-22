@@ -15,12 +15,12 @@
 
 using Microsoft::WRL::ComPtr;
 
-namespace winshot {
+namespace kaptiv {
 
 namespace {
 
 constexpr wchar_t kGitHubHost[] = L"api.github.com";
-constexpr wchar_t kGitHubLatestPath[] = L"/repos/narqalreal-2/WinShot/releases/latest";
+constexpr wchar_t kGitHubLatestPath[] = L"/repos/narqalreal-2/Kaptiv/releases/latest";
 
 std::wstring GetCurrentExePath() {
     wchar_t buf[MAX_PATH * 2]{};
@@ -159,9 +159,9 @@ bool IsRemoteVersionNewer(const std::wstring& tag) {
         else break;
     }
 
-    if (parts[0] != WINSHOT_VERSION_MAJOR) return parts[0] > WINSHOT_VERSION_MAJOR;
-    if (parts[1] != WINSHOT_VERSION_MINOR) return parts[1] > WINSHOT_VERSION_MINOR;
-    return parts[2] > WINSHOT_VERSION_PATCH;
+    if (parts[0] != KAPTIV_VERSION_MAJOR) return parts[0] > KAPTIV_VERSION_MAJOR;
+    if (parts[1] != KAPTIV_VERSION_MINOR) return parts[1] > KAPTIV_VERSION_MINOR;
+    return parts[2] > KAPTIV_VERSION_PATCH;
 }
 
 std::wstring NormalizeReleaseNotes(const std::string& rawBody) {
@@ -195,7 +195,7 @@ std::string FindExeDownloadUrl(const std::string& json) {
         std::string lower = url;
         std::transform(lower.begin(), lower.end(), lower.begin(),
             [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (lower.size() >= 11 && lower.rfind("winshot.exe") == lower.size() - 11) {
+        if (lower.size() >= 10 && lower.rfind("kaptiv.exe") == lower.size() - 10) {
             return url;
         }
         if (lower.size() >= 4 && lower.rfind(".exe") == lower.size() - 4) {
@@ -212,7 +212,7 @@ std::wstring GetStartMenuShortcutPath() {
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Programs, 0, nullptr, &programsDir)) && programsDir) {
         std::wstring result(programsDir);
         CoTaskMemFree(programsDir);
-        return result + L"\\WinShot.lnk";
+        return result + L"\\Kaptiv.lnk";
     }
     return {};
 }
@@ -266,7 +266,7 @@ HRESULT EnsureStartMenuShortcut(bool forceCreate, std::wstring& outError) {
 
     link->SetPath(exePath.c_str());
     link->SetWorkingDirectory(workDir.c_str());
-    link->SetDescription(L"WinShot - Windows 10 Ekran Kaydedici");
+    link->SetDescription(L"Kaptiv - Windows 10 Ekran Kaydedici");
     link->SetIconLocation(exePath.c_str(), 0);
 
     ComPtr<IPersistFile> pf;
@@ -289,14 +289,14 @@ UpdateCheckResult CheckForUpdatesSync() {
     UpdateCheckResult res{};
 
     WinHttpHandle hSession{ WinHttpOpen(
-        L"WinShot/" WINSHOT_VERSION_WSTRING,
+        L"Kaptiv/" KAPTIV_VERSION_WSTRING,
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,
         WINHTTP_NO_PROXY_BYPASS,
         0) };
     if (!hSession) {
         hSession.h = WinHttpOpen(
-            L"WinShot/" WINSHOT_VERSION_WSTRING,
+            L"Kaptiv/" KAPTIV_VERSION_WSTRING,
             WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
             WINHTTP_NO_PROXY_NAME,
             WINHTTP_NO_PROXY_BYPASS,
@@ -407,14 +407,14 @@ UpdateInstallResult DownloadAndLaunchUpdate(
     }
 
     WinHttpHandle hSession{ WinHttpOpen(
-        L"WinShot/" WINSHOT_VERSION_WSTRING,
+        L"Kaptiv/" KAPTIV_VERSION_WSTRING,
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,
         WINHTTP_NO_PROXY_BYPASS,
         0) };
     if (!hSession) {
         hSession.h = WinHttpOpen(
-            L"WinShot/" WINSHOT_VERSION_WSTRING,
+            L"Kaptiv/" KAPTIV_VERSION_WSTRING,
             WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
             WINHTTP_NO_PROXY_NAME,
             WINHTTP_NO_PROXY_BYPASS,
@@ -481,12 +481,12 @@ UpdateInstallResult DownloadAndLaunchUpdate(
 
     const std::wstring exePath = GetCurrentExePath();
     const std::wstring exeDir = GetDirectoryOf(exePath);
-    const std::wstring newExePath = exeDir + L"\\winshot_new.exe";
+    const std::wstring newExePath = exeDir + L"\\kaptiv_new.exe";
 
     HANDLE hFile = CreateFileW(
         newExePath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (hFile == INVALID_HANDLE_VALUE) {
-        res.errorMessage = L"winshot_new.exe oluşturulamadı (klasör yazma iznini kontrol edin).";
+        res.errorMessage = L"kaptiv_new.exe oluşturulamadı (klasör yazma iznini kontrol edin).";
         return res;
     }
 
@@ -522,14 +522,14 @@ UpdateInstallResult DownloadAndLaunchUpdate(
 
     if (!validPe || downloaded < 64 * 1024) {
         DeleteFileW(newExePath.c_str());
-        res.errorMessage = L"İndirilen dosya geçerli bir WinShot yürütülebilir dosyası değil.";
+        res.errorMessage = L"İndirilen dosya geçerli bir Kaptiv yürütülebilir dosyası değil.";
         return res;
     }
 
-    // Mevcut süreç kapandıktan sonra winshot.exe'yi değiştirip yeniden başlatan yardımcı .cmd betiği
+    // Mevcut süreç kapandıktan sonra kaptiv.exe'yi değiştirip yeniden başlatan yardımcı .cmd betiği
     wchar_t tempDir[MAX_PATH]{};
     GetTempPathW(static_cast<DWORD>(std::size(tempDir)), tempDir);
-    const std::wstring batPath = std::wstring(tempDir) + L"winshot_update.cmd";
+    const std::wstring batPath = std::wstring(tempDir) + L"kaptiv_update.cmd";
 
     const DWORD pid = GetCurrentProcessId();
     std::string script;
@@ -589,4 +589,4 @@ UpdateInstallResult DownloadAndLaunchUpdate(
     return res;
 }
 
-} // namespace winshot
+} // namespace kaptiv

@@ -15,7 +15,7 @@
 #include <string>
 #include <thread>
 
-namespace winshot {
+namespace kaptiv {
 
 class Recorder {
 public:
@@ -105,4 +105,4 @@ private:
     std::wstring outputFilePath_;
 };
 
-} // namespace winshot
+} // namespace kaptiv

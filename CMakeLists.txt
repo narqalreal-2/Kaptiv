@@ -1,12 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
-project(winshot VERSION 1.0.3 LANGUAGES CXX)
+project(kaptiv VERSION 1.0.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-add_executable(winshot WIN32
+add_executable(kaptiv WIN32
     src/version.hpp
     src/common.hpp
     src/settings.hpp
@@ -22,11 +22,11 @@ add_executable(winshot WIN32
     src/updater.hpp
     src/updater.cpp
     src/main.cpp
-    winshot.rc
+    kaptiv.rc
     app.manifest
 )
 
-target_compile_definitions(winshot PRIVATE
+target_compile_definitions(kaptiv PRIVATE
     UNICODE
     _UNICODE
     NOMINMAX
@@ -35,7 +35,7 @@ target_compile_definitions(winshot PRIVATE
     NTDDI_VERSION=0x0A000008
 )
 
-target_compile_options(winshot PRIVATE
+target_compile_options(kaptiv PRIVATE
     /W4
     /EHsc
     /utf-8
@@ -43,11 +43,11 @@ target_compile_options(winshot PRIVATE
     $<$<CONFIG:Release>:/O2 /GL /Gy>
 )
 
-target_link_options(winshot PRIVATE
+target_link_options(kaptiv PRIVATE
     $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>
 )
 
-target_link_libraries(winshot PRIVATE
+target_link_libraries(kaptiv PRIVATE
     windowsapp
     d3d11
     dxgi

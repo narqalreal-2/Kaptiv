@@ -11,7 +11,7 @@
 #include <thread>
 #include <vector>
 
-namespace winshot {
+namespace kaptiv {
 
 std::vector<AudioDeviceInfo> EnumerateAudioDevices(bool isCapture);
 
@@ -112,4 +112,4 @@ private:
     std::thread worker_;
 };
 
-} // namespace winshot
+} // namespace kaptiv

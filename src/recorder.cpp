@@ -11,7 +11,7 @@
 
 using Microsoft::WRL::ComPtr;
 
-namespace winshot {
+namespace kaptiv {
 
 namespace {
 
@@ -28,7 +28,7 @@ std::wstring BuildOutputFilePath(const std::wstring& folder) {
     }
 
     wchar_t fileName[128]{};
-    swprintf_s(fileName, L"WinShot_%04u-%02u-%02u_%02u-%02u-%02u.mp4",
+    swprintf_s(fileName, L"Kaptiv_%04u%02u%02u_%02u%02u%02u.mp4",
         st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
 
     return dir.empty() ? std::wstring(fileName) : (dir + L"\\" + fileName);
@@ -603,4 +603,4 @@ RecordingStats Recorder::GetStats() const {
     return st;
 }
 
-} // namespace winshot
+} // namespace kaptiv

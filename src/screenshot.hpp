@@ -3,7 +3,7 @@
 #include "common.hpp"
 #include <string>
 
-namespace winshot {
+namespace kaptiv {
 
 struct ScreenshotResult {
     bool success = false;
@@ -20,4 +20,4 @@ ScreenshotResult CaptureScreenshotPng(
     const std::wstring& outputFolder,
     HWND clipboardOwner);
 
-} // namespace winshot
+} // namespace kaptiv

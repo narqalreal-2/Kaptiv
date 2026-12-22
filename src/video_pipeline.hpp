@@ -20,7 +20,7 @@
 #include <functional>
 #include <mutex>
 
-namespace winshot {
+namespace kaptiv {
 
 class VideoPipeline {
 public:
@@ -103,4 +103,4 @@ private:
     std::mutex callbackMutex_;
 };
 
-} // namespace winshot
+} // namespace kaptiv

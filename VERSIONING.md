@@ -1,18 +1,17 @@
-# WinShot Sürüm Yönetimi Kuralı
+# Kaptiv Sürüm Yönetimi Kuralı
 
-WinShot, **Anlamsal Sürümleme (SemVer: `MAJOR.MINOR.PATCH`)** kullanır.
+Kaptiv, **Anlamsal Sürümleme (SemVer: `MAJOR.MINOR.PATCH`)** kullanır.
 
 - **Tek Merkezi Kaynak:** `src/version.hpp`
-  - `WINSHOT_VERSION_MAJOR`, `WINSHOT_VERSION_MINOR`, `WINSHOT_VERSION_PATCH`
-  - `WINSHOT_VERSION_STRING`, `WINSHOT_VERSION_WSTRING`, `WINSHOT_VERSION_TAG`
+  - `KAPTIV_VERSION_MAJOR`, `KAPTIV_VERSION_MINOR`, `KAPTIV_VERSION_PATCH`
+  - `KAPTIV_VERSION_STRING`, `KAPTIV_VERSION_WSTRING`, `KAPTIV_VERSION_TAG`
 - **Otomatik Senkronize Olanlar:**
-  - `winshot.rc` (`FILEVERSION`, `PRODUCTVERSION`, `StringFileInfo`) doğrudan `src/version.hpp` dosyasını `#include` eder.
-  - `src/main.cpp` (pencere başlığı, üst şerit, sistem tepsisi ipucu, durum çubuğu) doğrudan `src/version.hpp` sabitlerini kullanır.
+  - `kaptiv.rc` (`FILEVERSION`, `PRODUCTVERSION`, `StringFileInfo`) doğrudan `src/version.hpp` dosyasını `#include` eder.
+  - `src/main.cpp` (pencere başlığı, üst şerit, sistem tepsisi ipucu, durum çubuğu, Güncellemeler sekmesi) doğrudan `src/version.hpp` sabitlerini kullanır.
 
-## Yeni Sürüm Yayınlama Kontrol Listesi (`v1.0.1` → `v1.0.2` → `v1.0.3` ...)
+## Yeni Sürüm Yayınlama Kontrol Listesi (`v1.0.3` → `v1.0.4` → ...)
 1. Her küçük düzeltme veya iyileştirmede `PATCH` değerini `+1` artırın (`src/version.hpp`).
-2. Aynı sürüm numarasını `CMakeLists.txt` (`project(winshot VERSION ...)`), `app.manifest` ve `installer/WinShot.iss` dosyalarında eşitleyin.
-3. Önceki `website/downloads/winshot.exe` dosyasını `website/downloads/archive/winshot-vX.Y.Z.exe` olarak arşivleyin.
-4. `cmake --build build --config Release --parallel` ile yeni `winshot.exe` dosyasını derleyin ve `SHA-256` özetini alın.
-5. `website/downloads/winshot.exe`, `website/downloads/archive/winshot-vX.Y.Z.exe`, `website/download.html`, `website/index.html` ve `website/changelog.html` dosyalarını güncelleyip Netlify'a yayınlayın.
-6. GitHub'a commit/push yapın ve `vX.Y.Z` etiketiyle yeni GitHub Release oluşturup `winshot.exe` dosyasını ekleyin.
+2. Aynı sürüm numarasını `CMakeLists.txt` (`project(kaptiv VERSION ...)`), `app.manifest` ve `installer/Kaptiv.iss` dosyalarında eşitleyin.
+3. `cmake --build build --config Release --parallel` ile yeni `kaptiv.exe` dosyasını derleyin ve `SHA-256` özetini alın.
+4. `website/downloads/kaptiv.exe`, `website/downloads/archive/kaptiv-vX.Y.Z.exe`, `website/download.html`, `website/index.html`, `website/about.html` ve `website/changelog.html` dosyalarını güncelleyip Netlify'a yayınlayın.
+5. GitHub'a (`narqalreal-2/Kaptiv`) commit/push yapın ve `vX.Y.Z` etiketiyle yeni GitHub Release oluşturup `kaptiv.exe` dosyasını ekleyin.

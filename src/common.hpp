@@ -7,7 +7,7 @@
 #include <vector>
 #include <functional>
 
-namespace winshot {
+namespace kaptiv {
 
 enum class CaptureSourceType {
     Monitor,
@@ -89,4 +89,4 @@ inline std::wstring FormatHrError(const wchar_t* context, HRESULT hr) {
 
 std::vector<CaptureSource> EnumerateCaptureSources(HWND excludeSelf);
 
-} // namespace winshot
+} // namespace kaptiv

@@ -18,7 +18,7 @@ using Microsoft::WRL::ComPtr;
 namespace wgc = winrt::Windows::Graphics::Capture;
 namespace wgd = winrt::Windows::Graphics::DirectX;
 
-namespace winshot {
+namespace kaptiv {
 
 namespace {
 
@@ -624,4 +624,4 @@ void VideoPipeline::OnFrameArrived(
     }
 }
 
-} // namespace winshot
+} // namespace kaptiv

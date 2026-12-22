@@ -17,7 +17,7 @@
 
 using Microsoft::WRL::ComPtr;
 
-namespace winshot {
+namespace kaptiv {
 
 namespace {
 
@@ -710,4 +710,4 @@ void AudioMonitor::MonitorThreadProc() {
     if (SUCCEEDED(comHr)) CoUninitialize();
 }
 
-} // namespace winshot
+} // namespace kaptiv

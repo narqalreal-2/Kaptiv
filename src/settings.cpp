@@ -6,7 +6,7 @@
 #include <cwchar>
 #include <iterator>
 
-namespace winshot {
+namespace kaptiv {
 
 namespace {
 
@@ -24,7 +24,7 @@ std::wstring GetExeDirectory() {
 }
 
 bool IsDirectoryWritable(const std::wstring& dir) {
-    const std::wstring probe = dir + L"\\.winshot_ini_probe.tmp";
+    const std::wstring probe = dir + L"\\.kaptiv_ini_probe.tmp";
     HANDLE h = CreateFileW(
         probe.c_str(),
         GENERIC_WRITE,
@@ -65,20 +65,20 @@ std::wstring ResolveSettingsIniPath() {
 
     const std::wstring exeDir = GetExeDirectory();
     if (IsDirectoryWritable(exeDir)) {
-        cachedPath = exeDir + L"\\winshot.ini";
+        cachedPath = exeDir + L"\\kaptiv.ini";
         return cachedPath;
     }
 
     PWSTR appData = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &appData)) && appData) {
-        std::wstring dir = std::wstring(appData) + L"\\WinShot";
+        std::wstring dir = std::wstring(appData) + L"\\Kaptiv";
         CoTaskMemFree(appData);
         SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
-        cachedPath = dir + L"\\winshot.ini";
+        cachedPath = dir + L"\\kaptiv.ini";
         return cachedPath;
     }
 
-    cachedPath = exeDir + L"\\winshot.ini";
+    cachedPath = exeDir + L"\\kaptiv.ini";
     return cachedPath;
 }
 
@@ -142,4 +142,4 @@ bool SaveSettings(const AppSettings& s) {
     return ok != FALSE;
 }
 
-} // namespace winshot
+} // namespace kaptiv

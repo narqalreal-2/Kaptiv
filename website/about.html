@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Hakkında — WinShot v1.0.3 Mimari ve Felsefe</title>
-  <meta name="description" content="WinShot neden geliştirildi? Sıfır bağımlılık felsefesi, C++17, Win32, Direct3D 11/DXGI, WASAPI ve Media Foundation mimarisi.">
+  <title>Hakkında — Kaptiv v1.0.3 Mimari ve Felsefe</title>
+  <meta name="description" content="Kaptiv neden geliştirildi? Sıfır bağımlılık felsefesi, C++17, Win32, Direct3D 11/DXGI, WASAPI ve Media Foundation mimarisi.">
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/style.css">
 </head>
@@ -12,8 +12,8 @@
   <header class="navbar">
     <div class="container nav-inner">
       <a class="brand" href="index.html">
-        <img class="brand-logo" src="assets/logo.svg" alt="WinShot" width="26" height="26">
-        <span>WinShot</span>
+        <img class="brand-logo" src="assets/logo.svg" alt="Kaptiv" width="26" height="26">
+        <span>Kaptiv</span>
         <span class="brand-ver">v1.0.3</span>
       </a>
 
@@ -25,7 +25,7 @@
       </nav>
 
       <div class="nav-actions">
-        <a class="btn btn-primary btn-sm" href="downloads/winshot.exe" download="winshot.exe">
+        <a class="btn btn-primary btn-sm" href="downloads/kaptiv.exe" download="kaptiv.exe">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           İndir (.exe)
         </a>
@@ -40,7 +40,7 @@
       <a class="nav-link" href="download.html">İndir</a>
       <a class="nav-link" href="changelog.html">Haberler &amp; Sürümler</a>
       <a class="nav-link active" href="about.html">Hakkında</a>
-      <a class="btn btn-primary btn-sm" href="downloads/winshot.exe" download="winshot.exe">WinShot v1.0.3 İndir (.exe)</a>
+      <a class="btn btn-primary btn-sm" href="downloads/kaptiv.exe" download="kaptiv.exe">Kaptiv v1.0.3 İndir (.exe)</a>
     </div>
   </header>
 
@@ -53,7 +53,7 @@
         </div>
         <h1>Şişkin Ekran Kaydedicilere Karşı <span class="gradient-text">Yalın Alternatif</span></h1>
         <p>
-          WinShot tek bir soruya yanıt olarak doğdu: <em>"Yalnızca ekranı ve sesi en yüksek akıcılıkta kaydetmek isterken neden yüzlerce megabaytlık yayın stüdyoları açmak zorundayız?"</em>
+          <strong>Kaptiv</strong> (eski adıyla WinShot) tek bir soruya yanıt olarak doğdu: <em>"Yalnızca ekranı ve sesi en yüksek akıcılıkta kaydetmek isterken neden yüzlerce megabaytlık yayın stüdyoları açmak zorundayız?"</em>
         </p>
       </div>
     </section>
@@ -66,10 +66,10 @@
             <span class="section-tag">Felsefe</span>
             <h3>Sıfır Bağımlılık, Maksimum Verimlilik</h3>
             <p style="margin-bottom:12px;">
-              Modern masaüstü araçlarının çoğu basit bir ekran kaydı için bile Chromium/Electron, ağır UI çatıları veya onlarca harici DLL paketler. WinShot çapraz platform tavizlerini tamamen reddeder ve yalnızca <strong>Windows 10 (64-bit)</strong> için yerel olarak yazılmıştır.
+              Modern masaüstü araçlarının çoğu basit bir ekran kaydı için bile Chromium/Electron, ağır UI çatıları veya onlarca harici DLL paketler. Kaptiv çapraz platform tavizlerini tamamen reddeder ve yalnızca <strong>Windows 10 (64-bit)</strong> için yerel olarak yazılmıştır.
             </p>
             <p>
-              İşletim sisteminin zaten içinde bulunan donanım video motoru, GPU dönüştürücü ve ses yığını doğrudan kullanıldığı ve C++ çalışma zamanı statik (<code>/MT</code>) bağlandığı için ortaya <strong>358 KB</strong> boyutunda, sıfır harici DLL gerektiren ve oyununuzun FPS'ini çalmayan bir araç çıkar.
+              İşletim sisteminin zaten içinde bulunan donanım video motoru, GPU dönüştürücü ve ses yığını doğrudan kullanıldığı ve C++ çalışma zamanı statik (<code>/MT</code>) bağlandığı için ortaya <strong>358.5 KB</strong> boyutunda, sıfır harici DLL gerektiren ve oyununuzun FPS'ini çalmayan bir araç çıkar.
             </p>
           </div>
 
@@ -86,7 +86,7 @@
         </div>
 
         <!-- MİMARİ AKIŞ DİYAGRAMI -->
-        <div class="pipeline-box reveal" aria-label="WinShot Zero-Copy Medya Hattı">
+        <div class="pipeline-box reveal" aria-label="Kaptiv Zero-Copy Medya Hattı">
           <div class="pipe-node">
             <strong>WGC Yakalama</strong>
             <span>BGRA (VRAM)</span>
@@ -134,7 +134,7 @@
           <article class="card reveal">
             <span class="tech-badge">Arayüz &amp; Kabuk</span>
             <h3>Win32 API + GDI+ / DWM</h3>
-            <p>Koyu başlık çubuğu (<code>DWMWA_USE_IMMERSIVE_DARK_MODE</code>), Per-Monitor V2 DPI ölçekleme, çift tamponlu owner-draw VU metreler ve Sistem Tepsisi.</p>
+            <p>Koyu başlık çubuğu (<code>DWMWA_USE_IMMERSIVE_DARK_MODE</code>), Per-Monitor V2 DPI ölçekleme, çift tamponlu owner-draw VU metreler, kayıpsız PNG yakalama ve Sistem Tepsisi.</p>
           </article>
 
           <article class="card reveal">
@@ -156,9 +156,9 @@
           </article>
 
           <article class="card reveal">
-            <span class="tech-badge">Kararlılık</span>
-            <h3>Zaman Aşımı Korumalı Sonlandırma</h3>
-            <p>Kayıt durdurulduğunda <code>Flush</code> + <code>Finalize</code> 3 sn zaman aşımı korumasıyla arka planda yürütülür; arayüz hiçbir zaman donmaz.</p>
+            <span class="tech-badge">Güncelleme &amp; Ayarlar</span>
+            <h3>WinHTTP + Windows INI</h3>
+            <p>Sıfır bağımlılıkla <code>kaptiv.ini</code> kalıcı ayar saklama, <code>IShellLink</code> Başlat Menüsü kısayolu ve GitHub Releases üzerinden tek tıkla otomatik güncelleme.</p>
           </article>
         </div>
       </div>
@@ -169,15 +169,15 @@
       <div class="container">
         <div class="release-card reveal">
           <div class="release-head">
-            <span class="release-tag">v1.0.3 — Güncel Sürüm</span>
-            <span style="color:var(--text-muted);font-size:0.86rem;">Kalıcı Ayarlar (winshot.ini) · Tek Tık PNG Ekran Görüntüsü</span>
+            <span class="release-tag">v1.0.3 — Güncel Sürüm (Kaptiv)</span>
+            <span style="color:var(--text-muted);font-size:0.86rem;">WinShot → Kaptiv Yeniden Markalama · Kalıcı Ayarlar · Tek Tık PNG</span>
           </div>
           <ul class="release-list">
-            <li>Yerleşik Windows INI API'leriyle kalıcı ayar saklama (<code>winshot.ini</code> veya <code>%APPDATA%\WinShot\winshot.ini</code>)</li>
-            <li>Klasör, ses cihazları, kazanç, FPS, bitrate, kaynak türü ve pencere konumunun otomatik geri yüklenmesi</li>
-            <li>Tek tıkla ve global <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> kısayoluyla kayıpsız PNG ekran görüntüsü</li>
-            <li>Otomatik pano kopyalama (<code>CF_BITMAP</code>) — boştayken veya video kaydı sürerken sorunsuz çalışır</li>
-            <li>Önceki sürümlerin tamamı için <a href="changelog.html" style="color:#93c5fd;text-decoration:underline;">Haberler &amp; Sürümler</a> sayfasına bakın</li>
+            <li>Proje <strong>WinShot</strong> adından <strong>Kaptiv</strong> (<code>kaptiv.exe</code>) markasına geçirildi</li>
+            <li>Yeni Kaptiv minimalist vizör + kırmızı kayıt noktalı çoklu boyutlu simge (<code>kaptiv.ico</code> &amp; <code>logo.svg</code>)</li>
+            <li>Yerleşik Windows INI API'leriyle kalıcı ayar saklama (<code>kaptiv.ini</code> / <code>%APPDATA%\Kaptiv\kaptiv.ini</code>)</li>
+            <li>Tek tıkla ve global <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> kısayoluyla kayıpsız PNG ekran görüntüsü + pano kopyalama</li>
+            <li>Tüm sürümler ve eski WinShot arşivleri için <a href="changelog.html" style="color:#93c5fd;text-decoration:underline;">Haberler &amp; Sürümler</a> sayfasına bakın</li>
           </ul>
         </div>
       </div>
@@ -186,13 +186,13 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <div><strong>WinShot v1.0.3</strong> — Windows 10 (64-bit) için saf performans odaklı ekran kaydedici.</div>
+      <div><strong>Kaptiv v1.0.3</strong> — Windows 10 (64-bit) için saf performans odaklı ekran kaydedici.</div>
       <div class="footer-links">
         <a href="index.html">Ana Sayfa</a>
         <a href="download.html">İndir</a>
         <a href="changelog.html">Haberler &amp; Sürümler</a>
         <a href="about.html">Hakkında</a>
-        <a href="https://github.com/narqalreal-2/WinShot" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/narqalreal-2/Kaptiv" target="_blank" rel="noopener">GitHub</a>
       </div>
     </div>
   </footer>

@@ -39,11 +39,11 @@ namespace Gdiplus {
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
-using namespace winshot;
+using namespace kaptiv;
 
 namespace {
 
-constexpr wchar_t kWindowClassName[] = L"WinShotMainWindowClass";
+constexpr wchar_t kWindowClassName[] = L"KaptivMainWindowClass";
 constexpr UINT WM_APP_TRAY = WM_APP + 1;
 constexpr UINT WM_APP_CAPTURE_CLOSED = WM_APP + 2;
 constexpr UINT WM_APP_STOP_FINISHED = WM_APP + 3;
@@ -369,7 +369,7 @@ void ApplyLiveAudioGains(AppState& app) {
 void RefreshStartMenuStatus(AppState& app) {
     app.startMenuRegistered = IsStartMenuShortcutCurrent();
     if (app.startMenuRegistered) {
-        app.startMenuStatusText = L"✓ Başlat Menüsünde kayıtlı (WinShot.lnk bu dosyayı gösteriyor)";
+        app.startMenuStatusText = L"✓ Başlat Menüsünde kayıtlı (Kaptiv.lnk bu dosyayı gösteriyor)";
     } else {
         app.startMenuStatusText = L"Başlat Menüsü kısayolu güncel değil veya bulunamadı.";
     }
@@ -460,7 +460,7 @@ void TakeScreenshot(AppState& app) {
         app.lastMessage = app.screenshotNotice;
         InvalidateRect(app.hwnd, &app.rcStatusCard, FALSE);
     } else {
-        MessageBoxW(app.hwnd, res.errorMessage.c_str(), L"WinShot — Ekran Görüntüsü Hatası", MB_ICONERROR);
+        MessageBoxW(app.hwnd, res.errorMessage.c_str(), L"Kaptiv — Ekran Görüntüsü Hatası", MB_ICONERROR);
     }
 }
 
@@ -604,7 +604,7 @@ std::wstring BrowseForFolder(HWND owner) {
     DWORD options = 0;
     dialog->GetOptions(&options);
     dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-    dialog->SetTitle(L"WinShot — Kayıt Klasörü Seç");
+    dialog->SetTitle(L"Kaptiv — Kayıt Klasörü Seç");
 
     if (SUCCEEDED(dialog->Show(owner))) {
         ComPtr<IShellItem> item;
@@ -721,7 +721,7 @@ void UpdateUiState(AppState& app) {
     }
 
     if (stopping) {
-        UpdateTrayTooltip(app, WINSHOT_APP_NAME_W L" " WINSHOT_VERSION_TAG L" - Kayıt sonlandırılıyor...");
+        UpdateTrayTooltip(app, KAPTIV_APP_NAME_W L" " KAPTIV_VERSION_TAG L" - Kayıt sonlandırılıyor...");
     } else if (st.recording) {
         const int totalSec = static_cast<int>(st.elapsedSeconds);
         const int h = totalSec / 3600;
@@ -730,11 +730,11 @@ void UpdateUiState(AppState& app) {
 
         wchar_t tipBuf[128]{};
         swprintf_s(tipBuf, L"%s %s - %s (%02d:%02d:%02d)",
-            WINSHOT_APP_NAME_W, WINSHOT_VERSION_TAG,
+            KAPTIV_APP_NAME_W, KAPTIV_VERSION_TAG,
             st.paused ? L"Duraklatıldı" : L"Kaydediliyor", h, m, s);
         UpdateTrayTooltip(app, tipBuf);
     } else {
-        UpdateTrayTooltip(app, WINSHOT_APP_NAME_W L" " WINSHOT_VERSION_TAG L" - Hazır (Ctrl+Shift+R)");
+        UpdateTrayTooltip(app, KAPTIV_APP_NAME_W L" " KAPTIV_VERSION_TAG L" - Hazır (Ctrl+Shift+R)");
     }
 }
 
@@ -762,7 +762,7 @@ void StartUpdateCheckAsync(AppState& app) {
 void StartUpdateInstallAsync(AppState& app) {
     if (app.updateBusy || !app.updateAvailable || app.updateDownloadUrl.empty()) return;
     if (app.recorder->IsRecording() || app.recorder->IsStopping()) {
-        MessageBoxW(app.hwnd, L"Güncelleme başlatmadan önce aktif kaydı durdurun.", L"WinShot", MB_ICONWARNING);
+        MessageBoxW(app.hwnd, L"Güncelleme başlatmadan önce aktif kaydı durdurun.", L"Kaptiv", MB_ICONWARNING);
         return;
     }
     if (app.updateThread.joinable()) {
@@ -817,7 +817,7 @@ void ToggleRecording(AppState& app) {
 
     const LRESULT srcIdx = SendMessageW(app.cbSource, CB_GETCURSEL, 0, 0);
     if (srcIdx < 0 || static_cast<size_t>(srcIdx) >= app.sources.size()) {
-        MessageBoxW(app.hwnd, L"Lütfen bir monitör veya pencere seçin.", L"WinShot", MB_ICONWARNING);
+        MessageBoxW(app.hwnd, L"Lütfen bir monitör veya pencere seçin.", L"Kaptiv", MB_ICONWARNING);
         return;
     }
 
@@ -829,7 +829,7 @@ void ToggleRecording(AppState& app) {
     cfg.source = app.sources[static_cast<size_t>(srcIdx)];
     if (cfg.source.type == CaptureSourceType::Window && !IsWindow(cfg.source.window)) {
         PopulateSources(app);
-        MessageBoxW(app.hwnd, L"Seçilen pencere artık açık değil. Lütfen geçerli bir kaynak seçin.", L"WinShot", MB_ICONWARNING);
+        MessageBoxW(app.hwnd, L"Seçilen pencere artık açık değil. Lütfen geçerli bir kaynak seçin.", L"Kaptiv", MB_ICONWARNING);
         return;
     }
     cfg.targetWidth = (resIdx >= 0 && static_cast<size_t>(resIdx) < std::size(kResolutions))
@@ -868,7 +868,7 @@ void ToggleRecording(AppState& app) {
         error);
 
     if (FAILED(hr)) {
-        MessageBoxW(app.hwnd, error.c_str(), L"WinShot - Kayıt Hatası", MB_ICONERROR);
+        MessageBoxW(app.hwnd, error.c_str(), L"Kaptiv - Kayıt Hatası", MB_ICONERROR);
         RestartAudioPreview(app);
     } else {
         app.lastMessage.clear();
@@ -1193,7 +1193,7 @@ void PaintMainWindow(AppState& app) {
     Gdiplus::Graphics g(memDC);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 
-    // 2. Üst Başlık Şeridi (Simge + WinShot + Merkezi Sürüm; sağda Kayıt/Güncellemeler sekmeleri)
+    // 2. Üst Başlık Şeridi (Simge + Kaptiv + Merkezi Sürüm; sağda Kayıt/Güncellemeler sekmeleri)
     {
         if (app.trayIcon) {
             DrawIconEx(memDC, S(16), S(16), app.trayIcon, S(18), S(18), 0, nullptr, DI_NORMAL);
@@ -1202,13 +1202,13 @@ void PaintMainWindow(AppState& app) {
         SetBkMode(memDC, TRANSPARENT);
         HGDIOBJ oldFont = SelectObject(memDC, app.fontTitle);
         SetTextColor(memDC, kColTextPrimary);
-        RECT rcBrand{ S(40), S(12), S(130), S(38) };
-        DrawTextW(memDC, WINSHOT_APP_NAME_W, -1, &rcBrand, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        RECT rcBrand{ S(40), S(12), S(115), S(38) };
+        DrawTextW(memDC, KAPTIV_APP_NAME_W, -1, &rcBrand, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
         SelectObject(memDC, app.fontSmall);
         SetTextColor(memDC, kColTextMuted);
-        RECT rcSub{ S(118), S(15), S(338), S(38) };
-        DrawTextW(memDC, WINSHOT_VERSION_TAG L" · Windows 10 Ekran Kaydedici", -1, &rcSub, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        RECT rcSub{ S(104), S(15), S(338), S(38) };
+        DrawTextW(memDC, KAPTIV_VERSION_TAG L" · Windows 10 Ekran Kaydedici", -1, &rcSub, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
         SelectObject(memDC, oldFont);
     }
@@ -1258,7 +1258,7 @@ void PaintMainWindow(AppState& app) {
         SetTextColor(memDC, kColTextPrimary);
         RECT rcCurVer{ app.rcCardUpdate.left + S(14), app.rcCardUpdate.top + S(32),
                        app.rcCardUpdate.right - S(14), app.rcCardUpdate.top + S(52) };
-        DrawTextW(memDC, L"Mevcut Sürüm: " WINSHOT_VERSION_TAG L"   ·   Windows 10 (64-bit) Statik /MT",
+        DrawTextW(memDC, L"Mevcut Sürüm: " KAPTIV_VERSION_TAG L"   ·   Windows 10 (64-bit) Statik /MT",
             -1, &rcCurVer, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
         SelectObject(memDC, app.fontRegular);
@@ -1371,7 +1371,7 @@ void PaintMainWindow(AppState& app) {
                 line2 = L"Çıktı: " + st.outputFilePath;
             }
         } else {
-            line1 = L"Hazır   ·   " WINSHOT_VERSION_TAG L"   ·   " + st.encoderName;
+            line1 = L"Hazır   ·   " KAPTIV_VERSION_TAG L"   ·   " + st.encoderName;
             if (showShotNotice) {
                 line2 = app.screenshotNotice;
                 line2Color = kColTextGreen;
@@ -1522,10 +1522,10 @@ void CreateControls(AppState& app) {
 
     // ==================== GÜNCELLEMELER SEKMESİ ====================
     const wchar_t* defaultNotes =
-        L"WinShot " WINSHOT_VERSION_TAG L" kurulu.\r\n"
-        L"- Kalıcı ayarlar (winshot.ini — klasör, ses, kazanç, FPS, bitrate, konum)\r\n"
+        L"Kaptiv " KAPTIV_VERSION_TAG L" kurulu.\r\n"
+        L"- Kalıcı ayarlar (kaptiv.ini — klasör, ses, kazanç, FPS, bitrate, konum)\r\n"
         L"- Tek tıkla kayıpsız PNG ekran görüntüsü + pano kopyalama (Ctrl+Shift+S)\r\n"
-        L"- Başlat Menüsü otomatik kısayolu (WinShot.lnk) ve WinHTTP güncelleyici\r\n\r\n"
+        L"- Başlat Menüsü otomatik kısayolu (Kaptiv.lnk) ve WinHTTP güncelleyici\r\n\r\n"
         L"Yeni sürümleri denetlemek için \"Güncellemeleri Kontrol Et\" butonuna tıklayın.";
     app.editReleaseNotes = addUpd(makeCtrl(
         L"EDIT", defaultNotes,
@@ -1613,10 +1613,10 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 
         const HINSTANCE hInst = GetModuleHandleW(nullptr);
         app->trayIcon = static_cast<HICON>(LoadImageW(
-            hInst, MAKEINTRESOURCEW(IDI_WINSHOT_ICON), IMAGE_ICON,
+            hInst, MAKEINTRESOURCEW(IDI_KAPTIV_ICON), IMAGE_ICON,
             GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
         if (!app->trayIcon) {
-            app->trayIcon = LoadIconW(hInst, MAKEINTRESOURCEW(IDI_WINSHOT_ICON));
+            app->trayIcon = LoadIconW(hInst, MAKEINTRESOURCEW(IDI_KAPTIV_ICON));
         }
 
         app->nid.cbSize = sizeof(NOTIFYICONDATAW);
@@ -1625,7 +1625,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         app->nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         app->nid.uCallbackMessage = WM_APP_TRAY;
         app->nid.hIcon = app->trayIcon ? app->trayIcon : LoadIconW(nullptr, IDI_APPLICATION);
-        wcsncpy_s(app->nid.szTip, WINSHOT_APP_NAME_W L" " WINSHOT_VERSION_TAG L" - Hazır (Ctrl+Shift+R)", _TRUNCATE);
+        wcsncpy_s(app->nid.szTip, KAPTIV_APP_NAME_W L" " KAPTIV_VERSION_TAG L" - Hazır (Ctrl+Shift+R)", _TRUNCATE);
         Shell_NotifyIconW(NIM_ADD, &app->nid);
 
         RegisterHotKey(hwnd, ID_HOTKEY_TOGGLE_REC, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'R');
@@ -1781,7 +1781,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         if (app && warning) {
             app->audioWarning = *warning;
             UpdateUiState(*app);
-            MessageBoxW(hwnd, app->audioWarning.c_str(), L"WinShot — Ses Cihazı Uyarısı", MB_ICONWARNING | MB_OK);
+            MessageBoxW(hwnd, app->audioWarning.c_str(), L"Kaptiv — Ses Cihazı Uyarısı", MB_ICONWARNING | MB_OK);
         }
         return 0;
     }
@@ -1807,7 +1807,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 app->updateAvailable = false;
                 app->updateLatestTag = res->latestTag;
                 app->updateDownloadUrl.clear();
-                app->updateStatusText = L"WinShot güncel (" WINSHOT_VERSION_TAG L")";
+                app->updateStatusText = L"Kaptiv güncel (" KAPTIV_VERSION_TAG L")";
                 app->updateStatusColor = kColTextGreen;
                 if (!res->releaseNotes.empty()) {
                     SetWindowTextW(app->editReleaseNotes, res->releaseNotes.c_str());
@@ -1842,7 +1842,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         if (app && res) {
             app->updateBusy = false;
             if (res->success) {
-                app->updateStatusText = L"Güncelleme hazır, WinShot yeniden başlatılıyor...";
+                app->updateStatusText = L"Güncelleme hazır, Kaptiv yeniden başlatılıyor...";
                 app->updateStatusColor = kColTextGreen;
                 UpdateUiState(*app);
                 DestroyWindow(hwnd);
@@ -1850,7 +1850,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 app->updateStatusText = L"Güncelleme başarısız: " + res->errorMessage;
                 app->updateStatusColor = kColTextWarning;
                 UpdateUiState(*app);
-                MessageBoxW(hwnd, res->errorMessage.c_str(), L"WinShot — Güncelleme Hatası", MB_ICONERROR);
+                MessageBoxW(hwnd, res->errorMessage.c_str(), L"Kaptiv — Güncelleme Hatası", MB_ICONERROR);
             }
         }
         return 0;
@@ -1917,9 +1917,9 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 PersistCurrentSettings(*app);
                 RefreshStartMenuStatus(*app);
                 UpdateUiState(*app);
-                MessageBoxW(hwnd, L"WinShot kısayolu Başlat Menüsüne eklendi.", L"WinShot", MB_ICONINFORMATION);
+                MessageBoxW(hwnd, L"Kaptiv kısayolu Başlat Menüsüne eklendi.", L"Kaptiv", MB_ICONINFORMATION);
             } else {
-                MessageBoxW(hwnd, err.c_str(), L"WinShot — Kısayol Hatası", MB_ICONERROR);
+                MessageBoxW(hwnd, err.c_str(), L"Kaptiv — Kısayol Hatası", MB_ICONERROR);
             }
             break;
         }
@@ -2038,10 +2038,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     InitCommonControlsEx(&icc);
 
     HICON bigIcon = static_cast<HICON>(LoadImageW(
-        hInstance, MAKEINTRESOURCEW(IDI_WINSHOT_ICON), IMAGE_ICON,
+        hInstance, MAKEINTRESOURCEW(IDI_KAPTIV_ICON), IMAGE_ICON,
         GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
     HICON smallIcon = static_cast<HICON>(LoadImageW(
-        hInstance, MAKEINTRESOURCEW(IDI_WINSHOT_ICON), IMAGE_ICON,
+        hInstance, MAKEINTRESOURCEW(IDI_KAPTIV_ICON), IMAGE_ICON,
         GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
 
     WNDCLASSEXW wc{};
@@ -2074,7 +2074,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     }
 
     HWND hwnd = CreateWindowExW(
-        0, kWindowClassName, WINSHOT_APP_NAME_W L" " WINSHOT_VERSION_TAG, style,
+        0, kWindowClassName, KAPTIV_APP_NAME_W L" " KAPTIV_VERSION_TAG, style,
         posX, posY, rc.right - rc.left, rc.bottom - rc.top,
         nullptr, nullptr, hInstance, &app);
 

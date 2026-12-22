@@ -3,7 +3,7 @@
 #include <windows.h>
 #include <string>
 
-namespace winshot {
+namespace kaptiv {
 
 struct AppSettings {
     std::wstring outputFolder;
@@ -20,9 +20,9 @@ struct AppSettings {
     int windowY = CW_USEDEFAULT;
 };
 
-// Önce winshot.exe klasöründe winshot.ini kullanır; yazılabilir değilse %APPDATA%\WinShot\winshot.ini'ye geçer
+// Önce kaptiv.exe klasöründe kaptiv.ini kullanır; yazılabilir değilse %APPDATA%\Kaptiv\kaptiv.ini'ye geçer
 std::wstring ResolveSettingsIniPath();
 AppSettings LoadSettings(const std::wstring& defaultOutputFolder);
 bool SaveSettings(const AppSettings& settings);
 
-} // namespace winshot
+} // namespace kaptiv
