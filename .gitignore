@@ -1,0 +1,6 @@
+build/
+.netlify/
+website/.netlify/
+*.user
+*.suo
+.vs/

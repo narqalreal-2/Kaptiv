@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <!-- Koyu kömür zemin + ince yuvarlatılmış beyaz çerçeve -->
+  <rect x="3" y="3" width="58" height="58" rx="14" fill="#0F1115" stroke="#F3F4F6" stroke-width="2.6"/>
+
+  <!-- 4 köşe vizör (crop) köşebentleri -->
+  <path d="M15 24V18.5C15 16.567 16.567 15 18.5 15H24" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M40 15H45.5C47.433 15 49 16.567 49 18.5V24" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M15 40V45.5C15 47.433 16.567 49 18.5 49H24" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M49 40V45.5C49 47.433 47.433 49 45.5 49H40" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Sağ üst canlı kırmızı kayıt noktası -->
+  <circle cx="43.5" cy="20.5" r="7.2" fill="#EF4444" fill-opacity="0.24"/>
+  <circle cx="43.5" cy="20.5" r="4.6" fill="#EF4444"/>
+</svg>

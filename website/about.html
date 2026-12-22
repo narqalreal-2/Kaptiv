@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hakkında — WinShot v1.0.1 Mimari ve Felsefe</title>
+  <meta name="description" content="WinShot neden geliştirildi? Sıfır bağımlılık felsefesi, C++17, Win32, Direct3D 11/DXGI, WASAPI ve Media Foundation mimarisi.">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img class="brand-logo" src="assets/logo.svg" alt="WinShot" width="26" height="26">
+        <span>WinShot</span>
+        <span class="brand-ver">v1.0.1</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Ana menü">
+        <a class="nav-link" href="index.html">Ana Sayfa</a>
+        <a class="nav-link" href="download.html">İndir</a>
+        <a class="nav-link" href="changelog.html">Haberler &amp; Sürümler</a>
+        <a class="nav-link active" href="about.html">Hakkında</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-primary btn-sm" href="downloads/winshot.exe" download="winshot.exe">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          İndir (.exe)
+        </a>
+        <button class="nav-toggle" id="navToggle" type="button" aria-label="Menüyü aç/kapat" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-menu" id="mobileMenu">
+      <a class="nav-link" href="index.html">Ana Sayfa</a>
+      <a class="nav-link" href="download.html">İndir</a>
+      <a class="nav-link" href="changelog.html">Haberler &amp; Sürümler</a>
+      <a class="nav-link active" href="about.html">Hakkında</a>
+      <a class="btn btn-primary btn-sm" href="downloads/winshot.exe" download="winshot.exe">WinShot v1.0.1 İndir (.exe)</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-hero">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          <span>Sıfır Bağımlılık · Saf Mühendislik</span>
+        </div>
+        <h1>Şişkin Ekran Kaydedicilere Karşı <span class="gradient-text">Yalın Alternatif</span></h1>
+        <p>
+          WinShot tek bir soruya yanıt olarak doğdu: <em>"Yalnızca ekranı ve sesi en yüksek akıcılıkta kaydetmek isterken neden yüzlerce megabaytlık yayın stüdyoları açmak zorundayız?"</em>
+        </p>
+      </div>
+    </section>
+
+    <!-- HİKAYE & FELSEFE -->
+    <section class="section" style="padding-top:16px;">
+      <div class="container">
+        <div class="card-grid-2">
+          <div class="card reveal">
+            <span class="section-tag">Felsefe</span>
+            <h3>Sıfır Bağımlılık, Maksimum Verimlilik</h3>
+            <p style="margin-bottom:12px;">
+              Modern masaüstü araçlarının çoğu basit bir ekran kaydı için bile Chromium/Electron, ağır UI çatıları veya onlarca harici DLL paketler. WinShot çapraz platform tavizlerini tamamen reddeder ve yalnızca <strong>Windows 10 (64-bit)</strong> için yerel olarak yazılmıştır.
+            </p>
+            <p>
+              İşletim sisteminin zaten içinde bulunan donanım video motoru, GPU dönüştürücü ve ses yığını doğrudan kullanıldığı ve C++ çalışma zamanı statik (<code>/MT</code>) bağlandığı için ortaya <strong>279 KB</strong> boyutunda, sıfır harici DLL gerektiren ve oyununuzun FPS'ini çalmayan bir araç çıkar.
+            </p>
+          </div>
+
+          <div class="card reveal">
+            <span class="section-tag">Veri Hattı</span>
+            <h3>Zero-Copy GPU Akışı</h3>
+            <p style="margin-bottom:12px;">
+              Ekran kareleri yakalandığı andan H.264 bit akışına dönüşene kadar <strong>hiçbir aşamada işlemci (CPU) belleğine indirilmez</strong>. WGC'den alınan BGRA doku, Direct3D 11 Video Processor ile doğrudan VRAM üzerinde NV12'ye dönüştürülür ve 16 yuvalı GPU havuzu üzerinden donanım kodlayıcıya teslim edilir.
+            </p>
+            <p>
+              Ses tarafında ise WASAPI Loopback ve mikrofon yüksek çözünürlüklü zamanlayıcıyla tek bir QPC ana saatine kilitlenir; böylece saatler süren kayıtlarda bile görüntü-ses kayması yaşanmaz.
+            </p>
+          </div>
+        </div>
+
+        <!-- MİMARİ AKIŞ DİYAGRAMI -->
+        <div class="pipeline-box reveal" aria-label="WinShot Zero-Copy Medya Hattı">
+          <div class="pipe-node">
+            <strong>WGC Yakalama</strong>
+            <span>BGRA (VRAM)</span>
+          </div>
+          <span class="pipe-arrow">→</span>
+          <div class="pipe-node">
+            <strong>D3D11 VideoProcessor</strong>
+            <span>GPU Ölçek + NV12</span>
+          </div>
+          <span class="pipe-arrow">→</span>
+          <div class="pipe-node">
+            <strong>NVENC / QSV / AMF</strong>
+            <span>H.264 High Profile</span>
+          </div>
+          <span class="pipe-arrow">+</span>
+          <div class="pipe-node">
+            <strong>WASAPI Mikser</strong>
+            <span>48 kHz + Gain + Limiter</span>
+          </div>
+          <span class="pipe-arrow">→</span>
+          <div class="pipe-node" style="border-color:rgba(34,197,94,0.45);">
+            <strong>Fragmented MP4</strong>
+            <span>Çökme Korumalı .mp4</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TEKNOLOJİ YIĞINI -->
+    <section class="section" style="padding-top:16px;">
+      <div class="container">
+        <div class="section-header reveal">
+          <span class="section-tag">Teknoloji Yığını</span>
+          <h2>Kullanılan Yerel Windows 10 Teknolojileri</h2>
+          <p>Üçüncü parti kütüphane olmadan doğrudan Microsoft Windows 10 SDK API'leri üzerine inşa edildi.</p>
+        </div>
+
+        <div class="card-grid-3">
+          <article class="card reveal">
+            <span class="tech-badge">Dil &amp; Derleyici</span>
+            <h3>Modern C++17 (MSVC /MT)</h3>
+            <p>RAII bellek yönetimi, kilit gerektirmeyen <code>std::atomic</code> ses ölçümü, statik çalışma zamanı (<code>/MT</code>), LTCG optimizasyonu ve sıfır GC duraksaması.</p>
+          </article>
+
+          <article class="card reveal">
+            <span class="tech-badge">Arayüz &amp; Kabuk</span>
+            <h3>Win32 API + GDI+ / DWM</h3>
+            <p>Koyu başlık çubuğu (<code>DWMWA_USE_IMMERSIVE_DARK_MODE</code>), Per-Monitor V2 DPI ölçekleme, çift tamponlu owner-draw VU metreler ve Sistem Tepsisi.</p>
+          </article>
+
+          <article class="card reveal">
+            <span class="tech-badge">Görüntü Hattı</span>
+            <h3>D3D11 / DXGI + WGC</h3>
+            <p><code>Windows.Graphics.Capture</code> ile seçili monitör veya tekil pencereyi 60–120+ FPS yakalama; <code>ID3D11VideoProcessor</code> ile donanımsal renk/ölçekleme.</p>
+          </article>
+
+          <article class="card reveal">
+            <span class="tech-badge">Ses Motoru</span>
+            <h3>WASAPI + MMCSS</h3>
+            <p><code>Pro Audio</code> gerçek zamanlı iş parçacığı önceliği, sistem sesi (Loopback) + mikrofon senkron miksajı, otomatik yeniden deneme, kazanç ve <code>tanh</code> Soft Limiter.</p>
+          </article>
+
+          <article class="card reveal">
+            <span class="tech-badge">Kodlama &amp; Konteyner</span>
+            <h3>Media Foundation</h3>
+            <p><code>IMFSinkWriter</code> + <code>IMFDXGIDeviceManager</code> ile donanım H.264 + AAC 192 kbps kodlama ve elektrik kesintisine dayanıklı <code>FMPEG4</code> muxing.</p>
+          </article>
+
+          <article class="card reveal">
+            <span class="tech-badge">Kararlılık</span>
+            <h3>Zaman Aşımı Korumalı Sonlandırma</h3>
+            <p>Kayıt durdurulduğunda <code>Flush</code> + <code>Finalize</code> 3 sn zaman aşımı korumasıyla arka planda yürütülür; arayüz hiçbir zaman donmaz.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- SÜRÜM NOTLARI ÖZETİ -->
+    <section class="section" style="padding-top:12px;">
+      <div class="container">
+        <div class="release-card reveal">
+          <div class="release-head">
+            <span class="release-tag">v1.0.1 — Güncel Sürüm</span>
+            <span style="color:var(--text-muted);font-size:0.86rem;">Merkezi Sürüm Yönetimi · Özel Simge · Statik /MT</span>
+          </div>
+          <ul class="release-list">
+            <li>Tek kaynaklı <code>src/version.hpp</code> + <code>winshot.rc</code> sürüm yönetimi (<code>v1.0.1</code>)</li>
+            <li>Çoklu boyutlu (16–256 px) minimalist vizör + kırmızı kayıt noktalı WinShot simgesi</li>
+            <li><code>Flush</code> + <code>Finalize</code> için 3 saniyelik zaman aşımı sigortası</li>
+            <li>2. kayıt denemesi için WASAPI önizleme devri ve temiz COM/DXGI sıfırlama</li>
+            <li>Statik <code>/MT</code> derleme: <code>VCRUNTIME140.dll</code> / <code>MSVCP140.dll</code> gerektirmez</li>
+            <li>Tüm sürümler ve eski arşivler için <a href="changelog.html" style="color:#93c5fd;text-decoration:underline;">Haberler &amp; Sürümler</a> sayfasına bakın</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div><strong>WinShot v1.0.1</strong> — Windows 10 (64-bit) için saf performans odaklı ekran kaydedici.</div>
+      <div class="footer-links">
+        <a href="index.html">Ana Sayfa</a>
+        <a href="download.html">İndir</a>
+        <a href="changelog.html">Haberler &amp; Sürümler</a>
+        <a href="about.html">Hakkında</a>
+        <a href="https://github.com/narqalreal-2/WinShot" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

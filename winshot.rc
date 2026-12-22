@@ -1,0 +1,38 @@
+#include <winver.h>
+#include "src/version.hpp"
+
+// Uygulama ve Sistem Tepsisi Simgesi (en düşük ID -> Explorer varsayılan exe ikonu)
+IDI_WINSHOT_ICON ICON "assets/winshot.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION     WINSHOT_VERSION_MAJOR,WINSHOT_VERSION_MINOR,WINSHOT_VERSION_PATCH,0
+ PRODUCTVERSION  WINSHOT_VERSION_MAJOR,WINSHOT_VERSION_MINOR,WINSHOT_VERSION_PATCH,0
+ FILEFLAGSMASK   0x3fL
+#ifdef _DEBUG
+ FILEFLAGS       VS_FF_DEBUG
+#else
+ FILEFLAGS       0x0L
+#endif
+ FILEOS          VOS_NT_WINDOWS32
+ FILETYPE        VFT_APP
+ FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName",      "WinShot"
+            VALUE "FileDescription",  "WinShot - Windows 10 Ekran Kaydedici"
+            VALUE "FileVersion",      WINSHOT_VERSION_STRING ".0"
+            VALUE "InternalName",     "winshot"
+            VALUE "LegalCopyright",   "Copyright (C) 2026 WinShot"
+            VALUE "OriginalFilename", "winshot.exe"
+            VALUE "ProductName",      "WinShot"
+            VALUE "ProductVersion",   WINSHOT_VERSION_STRING
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

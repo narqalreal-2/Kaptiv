@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Haberler &amp; Sürümler — WinShot</title>
+  <meta name="description" content="WinShot güncelleme duyuruları, sürüm notları ve tüm eski sürümler arşivi (v1.0.1, v1.0.0).">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img class="brand-logo" src="assets/logo.svg" alt="WinShot" width="26" height="26">
+        <span>WinShot</span>
+        <span class="brand-ver">v1.0.1</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Ana menü">
+        <a class="nav-link" href="index.html">Ana Sayfa</a>
+        <a class="nav-link" href="download.html">İndir</a>
+        <a class="nav-link active" href="changelog.html">Haberler &amp; Sürümler</a>
+        <a class="nav-link" href="about.html">Hakkında</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-primary btn-sm" href="downloads/winshot.exe" download="winshot.exe">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          İndir (.exe)
+        </a>
+        <button class="nav-toggle" id="navToggle" type="button" aria-label="Menüyü aç/kapat" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-menu" id="mobileMenu">
+      <a class="nav-link" href="index.html">Ana Sayfa</a>
+      <a class="nav-link" href="download.html">İndir</a>
+      <a class="nav-link active" href="changelog.html">Haberler &amp; Sürümler</a>
+      <a class="nav-link" href="about.html">Hakkında</a>
+      <a class="btn btn-primary btn-sm" href="downloads/winshot.exe" download="winshot.exe">WinShot v1.0.1 İndir (.exe)</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-hero">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          <span>Güncelleme Duyuruları &amp; Sürüm Arşivi</span>
+        </div>
+        <h1>Haberler &amp; <span class="gradient-text">Sürümler</span></h1>
+        <p>WinShot için yayınlanan her güncellemenin özeti, değişiklik notları ve tüm eski sürümlerin doğrudan indirme arşivi.</p>
+      </div>
+    </section>
+
+    <!-- HABERLER & DUYURULAR -->
+    <section class="section" style="padding-top:12px;">
+      <div class="container">
+        <div class="section-header reveal">
+          <span class="section-tag">Haberler &amp; Duyurular</span>
+          <h2>Son Gelişmeler</h2>
+        </div>
+
+        <div class="news-grid">
+          <article class="card reveal">
+            <div class="news-date">
+              <span>22 Aralık 2026</span>
+              <span class="badge-latest">v1.0.1</span>
+            </div>
+            <h3>WinShot v1.0.1: Yeni Minimalist Logo, Statik /MT ve Kararlılık</h3>
+            <p>
+              WinShot artık harici VC++ DLL'leri olmadan (statik <code>/MT</code>) herhangi bir Windows 10 bilgisayarda doğrudan çalışıyor.
+              Yeni çoklu boyutlu vizör simgesi, 3 saniyelik <code>Finalize</code> zaman aşımı koruması, 2. kayıt kararlılığı ve merkezi sürüm yönetimi eklendi.
+            </p>
+          </article>
+
+          <article class="card reveal">
+            <div class="news-date">
+              <span>22 Aralık 2026</span>
+              <span class="badge-archive">v1.0.0</span>
+            </div>
+            <h3>WinShot v1.0.0 İlk Kararlı Sürümü Yayınlandı</h3>
+            <p>
+              Windows 10 (64-bit) için sıfırdan C++17 ile geliştirilen WinShot; Zero-Copy D3D11 + WGC yakalama, NVENC/QuickSync/AMF H.264,
+              çökme korumalı fMP4, canlı VU metreler ve <code>%50–%300</code> ses kazancı ile kullanıma sunuldu.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- SÜRÜM ARŞİVİ -->
+    <section class="section" style="padding-top:12px;">
+      <div class="container">
+        <div class="section-header reveal">
+          <span class="section-tag">Sürüm Arşivi</span>
+          <h2>Tüm Sürümler (Güncel &amp; Eski)</h2>
+          <p>Her sürüm bağımsız tek <code>.exe</code> olarak arşivlenir; isterseniz doğrudan sunucudan veya GitHub Releases üzerinden indirebilirsiniz.</p>
+        </div>
+
+        <div class="archive-list">
+          <!-- v1.0.1 -->
+          <article class="archive-card latest reveal">
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <h3 style="font-size:1.25rem;margin:0;">WinShot v1.0.1</h3>
+                <span class="badge-latest">En Güncel</span>
+              </div>
+              <div class="archive-meta">
+                <span>Tarih: 22.12.2026</span>
+                <span>·</span>
+                <span>Boyut: 279 KB (285.696 bayt)</span>
+                <span>·</span>
+                <span>Windows 10 x64 (/MT)</span>
+              </div>
+              <ul class="release-list">
+                <li>Yeni minimalist koyu vizör + kırmızı kayıt noktalı uygulama ve sistem tepsisi simgesi</li>
+                <li>Merkezi <code>src/version.hpp</code> + <code>winshot.rc</code> sürüm ve dosya metaverisi</li>
+                <li><code>Flush</code> + <code>Finalize</code> için 3 sn zaman aşımı sigortası (UI asla kilitlenmez)</li>
+                <li>2. kayıt denemesi için güvenli WASAPI devir beklemesi ve temiz DXGI/SinkWriter sıfırlama</li>
+                <li>Tam taşınabilir statik <code>/MT</code> derleme (sıfır VC++ DLL bağımlılığı)</li>
+                <li>SHA-256: <code style="font-size:0.75rem;">D8367212...20FD952</code></li>
+              </ul>
+            </div>
+
+            <div class="archive-actions">
+              <a class="btn btn-primary" href="downloads/archive/winshot-v1.0.1.exe" download="winshot-v1.0.1.exe">
+                v1.0.1 İndir (279 KB)
+              </a>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/narqalreal-2/WinShot/releases/tag/v1.0.1" target="_blank" rel="noopener">
+                GitHub Release Sayfası
+              </a>
+            </div>
+          </article>
+
+          <!-- v1.0.0 -->
+          <article class="archive-card reveal">
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <h3 style="font-size:1.2rem;margin:0;">WinShot v1.0.0</h3>
+                <span class="badge-archive">İlk Sürüm (Arşiv)</span>
+              </div>
+              <div class="archive-meta">
+                <span>Tarih: 22.12.2026</span>
+                <span>·</span>
+                <span>Boyut: 269 KB (275.456 bayt)</span>
+                <span>·</span>
+                <span>Windows 10 x64 (/MT)</span>
+              </div>
+              <ul class="release-list">
+                <li>Monitör ve tekil pencere için 60/120 FPS WGC + D3D11 NV12 GPU yakalama</li>
+                <li>Donanım hızlandırmalı H.264 + AAC 192 kbps ve çökme korumalı fMP4</li>
+                <li>Canlı VU ses ölçerler, %50–%300 bağımsız kazanç ve Soft Limiter</li>
+                <li>Koyu tema Win32/GDI+ arayüz, global kısayollar ve Sistem Tepsisi</li>
+                <li>SHA-256: <code style="font-size:0.75rem;">C93CE76E...E2CF264</code></li>
+              </ul>
+            </div>
+
+            <div class="archive-actions">
+              <a class="btn btn-secondary" href="downloads/archive/winshot-v1.0.0.exe" download="winshot-v1.0.0.exe">
+                v1.0.0 İndir (269 KB)
+              </a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div><strong>WinShot v1.0.1</strong> — Windows 10 (64-bit) için saf performans odaklı ekran kaydedici.</div>
+      <div class="footer-links">
+        <a href="index.html">Ana Sayfa</a>
+        <a href="download.html">İndir</a>
+        <a href="changelog.html">Haberler &amp; Sürümler</a>
+        <a href="about.html">Hakkında</a>
+        <a href="https://github.com/narqalreal-2/WinShot" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WinShot v1.0.1 — Windows 10 İçin Ultra Hafif Ekran Kaydedici</title>
+  <meta name="description" content="WinShot v1.0.1: Windows 10 (64-bit) için C++17 ile sıfırdan geliştirilmiş, 279 KB tam taşınabilir (statik /MT), NVENC donanım hızlandırmalı, çökme korumalı fMP4 ekran kaydedici.">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img class="brand-logo" src="assets/logo.svg" alt="WinShot" width="26" height="26">
+        <span>WinShot</span>
+        <span class="brand-ver">v1.0.1</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Ana menü">
+        <a class="nav-link active" href="index.html">Ana Sayfa</a>
+        <a class="nav-link" href="download.html">İndir</a>
+        <a class="nav-link" href="changelog.html">Haberler &amp; Sürümler</a>
+        <a class="nav-link" href="about.html">Hakkında</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-primary btn-sm" href="downloads/winshot.exe" download="winshot.exe">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          İndir (.exe)
+        </a>
+        <button class="nav-toggle" id="navToggle" type="button" aria-label="Menüyü aç/kapat" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-menu" id="mobileMenu">
+      <a class="nav-link active" href="index.html">Ana Sayfa</a>
+      <a class="nav-link" href="download.html">İndir</a>
+      <a class="nav-link" href="changelog.html">Haberler &amp; Sürümler</a>
+      <a class="nav-link" href="about.html">Hakkında</a>
+      <a class="btn btn-primary btn-sm" href="downloads/winshot.exe" download="winshot.exe">WinShot v1.0.1 İndir (.exe)</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span>WinShot v1.0.1 · Windows 10 (64-bit) · Zero-Copy GPU</span>
+          </div>
+          <h1>Windows 10 İçin <span class="gradient-text">Ultra Hafif</span> Ekran Kaydedici</h1>
+          <p class="hero-desc">
+            Ağır sahne motorları, yüzlerce megabaytlık kurulumlar ve yüksek RAM tüketimi yok.
+            WinShot doğrudan Windows 10 GPU ve ses çekirdeğiyle konuşan, VC++ DLL'i bile gerektirmeyen tek bir <strong>279 KB</strong> çalıştırılabilir dosyadır.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="downloads/winshot.exe" download="winshot.exe">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              WinShot v1.0.1 İndir (.exe)
+            </a>
+            <a class="btn btn-secondary btn-lg" href="about.html">Hakkında</a>
+          </div>
+          <div class="hero-meta">
+            <span><strong>279 KB</strong> tam taşınabilir</span>
+            <span class="meta-dot"></span>
+            <span><strong>~10 MB</strong> boşta RAM</span>
+            <span class="meta-dot"></span>
+            <span><strong>60 / 120 FPS</strong> H.264 fMP4</span>
+          </div>
+        </div>
+
+        <!-- CANLI ARAYÜZ MAKETİ -->
+        <div class="mockup-wrap">
+          <div class="winshot-window" role="img" aria-label="WinShot v1.0.1 koyu tema arayüz önizlemesi">
+            <div class="win-titlebar">
+              <div class="win-title-left">
+                <img src="assets/logo.svg" alt="" width="15" height="15" style="border-radius:3px;">
+                <span>WinShot v1.0.1</span>
+              </div>
+              <div class="win-controls" aria-hidden="true">
+                <span>─</span>
+                <span>✕</span>
+              </div>
+            </div>
+
+            <div class="win-body">
+              <div class="win-header">
+                <div class="win-brand">
+                  <img src="assets/logo.svg" alt="" width="18" height="18" style="border-radius:4px;">
+                  <strong>WinShot</strong>
+                  <small>v1.0.1 · Donanım Kaydedici</small>
+                </div>
+                <span class="win-pill">H.264 · fMP4 · GPU</span>
+              </div>
+
+              <div class="win-card">
+                <div class="win-card-title"><span>GÖRÜNTÜ VE KODLAMA</span></div>
+                <div class="win-row">
+                  <span class="win-label">Görüntü Kaynağı:</span>
+                  <div class="win-field">[Monitör 1] (Birincil) 1920x1080</div>
+                  <div class="win-mini-field">Yenile</div>
+                </div>
+                <div class="win-row">
+                  <span class="win-label">Çözünürlük:</span>
+                  <div class="win-field">Doğal (Kaynak) · 12 Mbps</div>
+                  <div class="win-mini-field">60 FPS</div>
+                </div>
+              </div>
+
+              <div class="win-card">
+                <div class="win-card-title">
+                  <span>SES, KAZANÇ VE ÇIKTI</span>
+                  <span>KAZANÇ</span>
+                </div>
+                <div class="win-row">
+                  <span class="win-label">Sistem Sesi:</span>
+                  <div class="win-field">Varsayılan Sistem Sesi (Loopback)</div>
+                  <div class="win-mini-field">%100</div>
+                </div>
+                <div class="win-vu-row">
+                  <span></span>
+                  <div class="vu-track">
+                    <div class="vu-fill" id="vuSysFill"></div>
+                    <div class="vu-peak" id="vuSysPeak"></div>
+                    <span class="vu-tick t1"></span>
+                    <span class="vu-tick t2"></span>
+                  </div>
+                </div>
+
+                <div class="win-row">
+                  <span class="win-label">Mikrofon:</span>
+                  <div class="win-field">Varsayılan Mikrofon (WASAPI)</div>
+                  <div class="win-mini-field" style="color:#4ade80;">%200 (+6)</div>
+                </div>
+                <div class="win-vu-row">
+                  <span></span>
+                  <div class="vu-track">
+                    <div class="vu-fill" id="vuMicFill"></div>
+                    <div class="vu-peak" id="vuMicPeak"></div>
+                    <span class="vu-tick t1"></span>
+                    <span class="vu-tick t2"></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="win-actions">
+                <button class="win-btn win-btn-rec" id="mockRecBtn" type="button" title="Etkileşimli önizlemeyi değiştir">
+                  <span class="live-dot"></span>Kaydı Durdur (Ctrl+Shift+R)
+                </button>
+                <div class="win-btn win-btn-pause" id="mockPauseBtn">Duraklat</div>
+                <div class="win-btn win-btn-tray">Tepsiye</div>
+              </div>
+
+              <div class="win-status">
+                <span class="status-dot" id="mockStatusDot"></span>
+                <div class="win-status-text">
+                  <div class="win-status-line1" id="mockStatusLine1">KAYDEDİLİYOR  00:01:42  ·  151.0 MB  ·  Kare: 6120</div>
+                  <div class="win-status-line2" id="mockStatusLine2">Çıktı: C:\Users\Videos\WinShot_2026-12-22_18-55-10.mp4</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- KIYASLAMA BANDI -->
+    <section class="strip-section">
+      <div class="container">
+        <div class="comparison-strip reveal">
+          <div class="strip-item">
+            <div class="strip-icon" style="color:#f87171;">✕</div>
+            <div>
+              <strong>Electron / Qt Yok</strong>
+              <span>Sıfır tarayıcı motoru yükü</span>
+            </div>
+          </div>
+          <div class="strip-item">
+            <div class="strip-icon" style="color:#4ade80;">⚡</div>
+            <div>
+              <strong>Kurulum Yok</strong>
+              <span>İndir ve çift tıkla çalıştır</span>
+            </div>
+          </div>
+          <div class="strip-item">
+            <div class="strip-icon" style="color:#60a5fa;">◈</div>
+            <div>
+              <strong>Düşük RAM</strong>
+              <span>Boşta ~10 MB bellek izi</span>
+            </div>
+          </div>
+          <div class="strip-item">
+            <div class="strip-icon" style="color:#fbbf24;">⊞</div>
+            <div>
+              <strong>Doğrudan Windows API</strong>
+              <span>WGC, D3D11, WASAPI, MF</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ÖZELLİKLER -->
+    <section class="section">
+      <div class="container">
+        <div class="section-header reveal">
+          <span class="section-tag">Özellikler</span>
+          <h2>Yalnızca İhtiyacın Olan Güç, Sıfır Hantallık</h2>
+          <p>Oyunlarda FPS düşürmeden, ders veya yazılım sunumlarını tek tıkla en temiz kalitede kaydetmek için tasarlandı.</p>
+        </div>
+
+        <div class="card-grid-3">
+          <article class="card reveal">
+            <div class="card-icon icon-blue">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+            </div>
+            <h3>Donanım Hızlandırmalı H.264</h3>
+            <p>NVIDIA NVENC, Intel QuickSync ve AMD AMF ile GPU içi NV12 dönüşümü. Kareler CPU'ya kopyalanmadan doğrudan ekran kartında kodlanır.</p>
+          </article>
+
+          <article class="card reveal">
+            <div class="card-icon icon-green">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            </div>
+            <h3>279 KB Tam Taşınabilir Tek .exe</h3>
+            <p>Statik <code>/MT</code> çalışma zamanıyla derlenmiştir; VC++ Redistributable, harici DLL veya FFmpeg gerektirmez. Temiz Windows 10'da anında açılır.</p>
+          </article>
+
+          <article class="card reveal">
+            <div class="card-icon icon-red">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+            </div>
+            <h3>Çökme Korumalı fMP4</h3>
+            <p>Fragmented MP4 konteyneri her 2 saniyede bir bağımsız parça yazar. Elektrik kesilse veya sistem kapansa bile kaydınız bozulmadan oynatılır.</p>
+          </article>
+
+          <article class="card reveal">
+            <div class="card-icon icon-amber">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </div>
+            <h3>Canlı VU Metre &amp; %50–%300 Gain</h3>
+            <p>Sistem sesi ve mikrofon için ayrı canlı seviye çubukları, varsayılan <strong>%200 (+6 dB)</strong> mikrofon güçlendirme ve cızırtıyı önleyen Soft Limiter.</p>
+          </article>
+
+          <article class="card reveal">
+            <div class="card-icon icon-blue">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>
+            </div>
+            <h3>Global Kısayollar</h3>
+            <p>Tam ekran oyundayken bile <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> ile kaydı başlat/durdur, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> ile anında duraklat/devam et.</p>
+          </article>
+
+          <article class="card reveal">
+            <div class="card-icon icon-green">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            </div>
+            <h3>Sistem Tepsisi Odaklı</h3>
+            <p>Tepsiye küçültüldüğünde sıfır önizleme yüküyle sessizce arka planda bekler; sağ tık menüsüyle tek tıkla kayıt ve klasör erişimi sunar.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ALT CTA -->
+    <section class="section" style="padding-top:16px;">
+      <div class="container">
+        <div class="cta-banner reveal">
+          <div>
+            <h2>Saniyeler İçinde İlk Kaydını Al</h2>
+            <p>Kurulum sihirbazı bekleme — taşınabilir WinShot v1.0.1 dosyasını indir ve hemen kaydetmeye başla.</p>
+          </div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;">
+            <a class="btn btn-primary btn-lg" href="downloads/winshot.exe" download="winshot.exe">WinShot v1.0.1 İndir</a>
+            <a class="btn btn-secondary btn-lg" href="changelog.html">Sürüm Notları</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div><strong>WinShot v1.0.1</strong> — Windows 10 (64-bit) için saf performans odaklı ekran kaydedici.</div>
+      <div class="footer-links">
+        <a href="index.html">Ana Sayfa</a>
+        <a href="download.html">İndir</a>
+        <a href="changelog.html">Haberler &amp; Sürümler</a>
+        <a href="about.html">Hakkında</a>
+        <a href="https://github.com/narqalreal-2/WinShot" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

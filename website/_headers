@@ -1,0 +1,9 @@
+/downloads/winshot.exe
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment; filename="winshot.exe"
+  Cache-Control: public, max-age=3600
+
+/downloads/archive/*
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment
+  Cache-Control: public, max-age=86400
