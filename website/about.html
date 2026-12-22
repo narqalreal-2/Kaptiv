@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Hakkında — WinShot v1.0.1 Mimari ve Felsefe</title>
+  <title>Hakkında — WinShot v1.0.2 Mimari ve Felsefe</title>
   <meta name="description" content="WinShot neden geliştirildi? Sıfır bağımlılık felsefesi, C++17, Win32, Direct3D 11/DXGI, WASAPI ve Media Foundation mimarisi.">
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/style.css">
@@ -14,7 +14,7 @@
       <a class="brand" href="index.html">
         <img class="brand-logo" src="assets/logo.svg" alt="WinShot" width="26" height="26">
         <span>WinShot</span>
-        <span class="brand-ver">v1.0.1</span>
+        <span class="brand-ver">v1.0.2</span>
       </a>
 
       <nav class="nav-links" aria-label="Ana menü">
@@ -40,7 +40,7 @@
       <a class="nav-link" href="download.html">İndir</a>
       <a class="nav-link" href="changelog.html">Haberler &amp; Sürümler</a>
       <a class="nav-link active" href="about.html">Hakkında</a>
-      <a class="btn btn-primary btn-sm" href="downloads/winshot.exe" download="winshot.exe">WinShot v1.0.1 İndir (.exe)</a>
+      <a class="btn btn-primary btn-sm" href="downloads/winshot.exe" download="winshot.exe">WinShot v1.0.2 İndir (.exe)</a>
     </div>
   </header>
 
@@ -69,7 +69,7 @@
               Modern masaüstü araçlarının çoğu basit bir ekran kaydı için bile Chromium/Electron, ağır UI çatıları veya onlarca harici DLL paketler. WinShot çapraz platform tavizlerini tamamen reddeder ve yalnızca <strong>Windows 10 (64-bit)</strong> için yerel olarak yazılmıştır.
             </p>
             <p>
-              İşletim sisteminin zaten içinde bulunan donanım video motoru, GPU dönüştürücü ve ses yığını doğrudan kullanıldığı ve C++ çalışma zamanı statik (<code>/MT</code>) bağlandığı için ortaya <strong>279 KB</strong> boyutunda, sıfır harici DLL gerektiren ve oyununuzun FPS'ini çalmayan bir araç çıkar.
+              İşletim sisteminin zaten içinde bulunan donanım video motoru, GPU dönüştürücü ve ses yığını doğrudan kullanıldığı ve C++ çalışma zamanı statik (<code>/MT</code>) bağlandığı için ortaya <strong>339.5 KB</strong> boyutunda, sıfır harici DLL gerektiren ve oyununuzun FPS'ini çalmayan bir araç çıkar.
             </p>
           </div>
 
@@ -169,16 +169,15 @@
       <div class="container">
         <div class="release-card reveal">
           <div class="release-head">
-            <span class="release-tag">v1.0.1 — Güncel Sürüm</span>
-            <span style="color:var(--text-muted);font-size:0.86rem;">Merkezi Sürüm Yönetimi · Özel Simge · Statik /MT</span>
+            <span class="release-tag">v1.0.2 — Güncel Sürüm</span>
+            <span style="color:var(--text-muted);font-size:0.86rem;">Başlat Menüsü Kısayolu · Dahili WinHTTP Güncelleyici</span>
           </div>
           <ul class="release-list">
-            <li>Tek kaynaklı <code>src/version.hpp</code> + <code>winshot.rc</code> sürüm yönetimi (<code>v1.0.1</code>)</li>
-            <li>Çoklu boyutlu (16–256 px) minimalist vizör + kırmızı kayıt noktalı WinShot simgesi</li>
-            <li><code>Flush</code> + <code>Finalize</code> için 3 saniyelik zaman aşımı sigortası</li>
-            <li>2. kayıt denemesi için WASAPI önizleme devri ve temiz COM/DXGI sıfırlama</li>
-            <li>Statik <code>/MT</code> derleme: <code>VCRUNTIME140.dll</code> / <code>MSVCP140.dll</code> gerektirmez</li>
-            <li>Tüm sürümler ve eski arşivler için <a href="changelog.html" style="color:#93c5fd;text-decoration:underline;">Haberler &amp; Sürümler</a> sayfasına bakın</li>
+            <li>İlk açılışta <code>%APPDATA%\...\Start Menu\Programs\WinShot.lnk</code> otomatik Başlat Menüsü kısayolu</li>
+            <li>Koyu temalı <strong>Kayıt / Güncellemeler</strong> sekme geçişi</li>
+            <li>Yerleşik <strong>WinHTTP</strong> ile GitHub Releases sürüm kontrolü ve tek tıkla kendi kendini güncelleme</li>
+            <li><code>src/version.hpp</code> merkezi sürüm yönetimi (<code>v1.0.2</code>) ve statik <code>/MT</code> taşınabilirlik</li>
+            <li>Önceki sürümlerin tamamı için <a href="changelog.html" style="color:#93c5fd;text-decoration:underline;">Haberler &amp; Sürümler</a> sayfasına bakın</li>
           </ul>
         </div>
       </div>
@@ -187,7 +186,7 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <div><strong>WinShot v1.0.1</strong> — Windows 10 (64-bit) için saf performans odaklı ekran kaydedici.</div>
+      <div><strong>WinShot v1.0.2</strong> — Windows 10 (64-bit) için saf performans odaklı ekran kaydedici.</div>
       <div class="footer-links">
         <a href="index.html">Ana Sayfa</a>
         <a href="download.html">İndir</a>

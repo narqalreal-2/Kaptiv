@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(winshot VERSION 1.0.1 LANGUAGES CXX)
+project(winshot VERSION 1.0.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,6 +15,8 @@ add_executable(winshot WIN32
     src/audio_pipeline.cpp
     src/recorder.hpp
     src/recorder.cpp
+    src/updater.hpp
+    src/updater.cpp
     src/main.cpp
     winshot.rc
     app.manifest
@@ -57,6 +59,7 @@ target_link_libraries(winshot PRIVATE
     dwmapi
     uxtheme
     gdiplus
+    winhttp
     gdi32
     user32
 )

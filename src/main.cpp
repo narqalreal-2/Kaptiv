@@ -2,6 +2,7 @@
 #include "common.hpp"
 #include "audio_pipeline.hpp"
 #include "recorder.hpp"
+#include "updater.hpp"
 
 #include <commctrl.h>
 #include <dwmapi.h>
@@ -31,6 +32,7 @@ namespace Gdiplus {
 
 #include <memory>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -44,6 +46,9 @@ constexpr UINT WM_APP_TRAY = WM_APP + 1;
 constexpr UINT WM_APP_CAPTURE_CLOSED = WM_APP + 2;
 constexpr UINT WM_APP_STOP_FINISHED = WM_APP + 3;
 constexpr UINT WM_APP_AUDIO_WARNING = WM_APP + 4;
+constexpr UINT WM_APP_UPDATE_CHECK_DONE = WM_APP + 5;
+constexpr UINT WM_APP_UPDATE_PROGRESS = WM_APP + 6;
+constexpr UINT WM_APP_UPDATE_INSTALL_DONE = WM_APP + 7;
 
 constexpr UINT ID_TRAY_ICON = 1;
 constexpr UINT ID_TIMER_UI = 10;
@@ -52,6 +57,11 @@ constexpr UINT ID_TIMER_VU = 11;
 constexpr int ID_HOTKEY_TOGGLE_REC = 100;
 constexpr int ID_HOTKEY_TOGGLE_PAUSE = 101;
 
+// Sekme Butonları
+constexpr int IDC_TAB_RECORD = 190;
+constexpr int IDC_TAB_UPDATES = 191;
+
+// Kayıt Sekmesi Kontrolleri
 constexpr int IDC_COMBO_SOURCE = 201;
 constexpr int IDC_BTN_REFRESH = 202;
 constexpr int IDC_COMBO_RES = 203;
@@ -70,6 +80,12 @@ constexpr int IDC_BTN_START_STOP = 215;
 constexpr int IDC_BTN_PAUSE = 216;
 constexpr int IDC_BTN_TRAY = 217;
 
+// Güncellemeler Sekmesi Kontrolleri
+constexpr int IDC_EDIT_RELEASE_NOTES = 240;
+constexpr int IDC_BTN_CHECK_UPDATE = 241;
+constexpr int IDC_BTN_INSTALL_UPDATE = 242;
+constexpr int IDC_BTN_ADD_STARTMENU = 243;
+
 constexpr UINT IDM_TRAY_SHOW = 301;
 constexpr UINT IDM_TRAY_REC = 302;
 constexpr UINT IDM_TRAY_PAUSE = 303;
@@ -86,10 +102,17 @@ constexpr COLORREF kColTextPrimary   = RGB(230, 232, 236); // #E6E8EC
 constexpr COLORREF kColTextSecondary = RGB(156, 163, 175); // #9CA3AF
 constexpr COLORREF kColTextMuted     = RGB(111, 119, 135); // #6F7787
 constexpr COLORREF kColTextWarning   = RGB(251, 191, 36);  // #FBBF24
+constexpr COLORREF kColTextGreen     = RGB(74, 222, 128);  // #4ADE80
+constexpr COLORREF kColTextBlue      = RGB(96, 165, 250);  // #60A5FA
 
 // Sabit mantıksal pencere boyutları (96 DPI)
 constexpr int kWinW = 564;
 constexpr int kWinH = 508;
+
+enum class ActiveTab {
+    Record,
+    Updates
+};
 
 struct ResolutionOption {
     const wchar_t* label;
@@ -149,14 +172,13 @@ struct VuMeterState {
         if (target >= level) {
             level = target;
         } else {
-            // Göz yormayan yumuşak iniş (peak decay)
             level = std::max(0.0f, level - 0.042f);
             if (level < target) level = target;
         }
 
         if (level >= peakHold) {
             peakHold = level;
-            holdTicks = 10; // ~400 ms tutma
+            holdTicks = 10;
         } else if (holdTicks > 0) {
             --holdTicks;
         } else {
@@ -176,6 +198,7 @@ struct VuMeterState {
 struct AppState {
     HWND hwnd = nullptr;
     UINT dpi = 96;
+    ActiveTab activeTab = ActiveTab::Record;
 
     HFONT fontRegular = nullptr;
     HFONT fontSemiBold = nullptr;
@@ -190,6 +213,12 @@ struct AppState {
 
     NOTIFYICONDATAW nid{};
 
+    // Sekmeler
+    HWND btnTabRecord = nullptr;
+    HWND btnTabUpdates = nullptr;
+
+    // Kayıt sekmesi kontrolleri
+    std::vector<HWND> recordControls;
     HWND cbSource = nullptr;
     HWND btnRefresh = nullptr;
     HWND cbRes = nullptr;
@@ -208,9 +237,20 @@ struct AppState {
     HWND btnPause = nullptr;
     HWND btnTray = nullptr;
 
+    // Güncellemeler sekmesi kontrolleri
+    std::vector<HWND> updateControls;
+    HWND editReleaseNotes = nullptr;
+    HWND btnCheckUpdate = nullptr;
+    HWND btnInstallUpdate = nullptr;
+    HWND btnAddStartMenu = nullptr;
+
+    // Geometri dikdörtgenleri
     RECT rcCardVideo{};
     RECT rcCardAudio{};
     RECT rcFolderBox{};
+    RECT rcCardUpdate{};
+    RECT rcNotesBox{};
+    RECT rcCardShortcut{};
     RECT rcStatusCard{};
 
     std::unordered_map<HWND, ButtonVisualState> buttonStates;
@@ -224,6 +264,17 @@ struct AppState {
     std::wstring lastMessage;
     std::wstring pendingStopMessage;
     std::wstring audioWarning;
+
+    // Güncelleme & Başlat Menüsü durumu
+    bool updateBusy = false;
+    bool updateAvailable = false;
+    std::wstring updateLatestTag;
+    std::wstring updateDownloadUrl;
+    std::wstring updateStatusText = L"GitHub Releases üzerinden yeni sürümleri kontrol edebilirsiniz.";
+    COLORREF updateStatusColor = kColTextSecondary;
+    bool startMenuRegistered = false;
+    std::wstring startMenuStatusText;
+    std::thread updateThread;
 
     bool pulseOn = true;
     std::unique_ptr<Recorder> recorder;
@@ -303,6 +354,36 @@ void ApplyLiveAudioGains(AppState& app) {
     if (app.audioMonitor) {
         app.audioMonitor->SetGains(sysGain, micGain);
     }
+}
+
+void RefreshStartMenuStatus(AppState& app) {
+    app.startMenuRegistered = IsStartMenuShortcutCurrent();
+    if (app.startMenuRegistered) {
+        app.startMenuStatusText = L"✓ Başlat Menüsünde kayıtlı (WinShot.lnk bu dosyayı gösteriyor)";
+    } else {
+        app.startMenuStatusText = L"Başlat Menüsü kısayolu güncel değil veya bulunamadı.";
+    }
+}
+
+void SwitchTab(AppState& app, ActiveTab tab) {
+    app.activeTab = tab;
+    const int showRec = (tab == ActiveTab::Record) ? SW_SHOW : SW_HIDE;
+    const int showUpd = (tab == ActiveTab::Updates) ? SW_SHOW : SW_HIDE;
+
+    for (HWND c : app.recordControls) {
+        ShowWindow(c, showRec);
+    }
+    for (HWND c : app.updateControls) {
+        ShowWindow(c, showUpd);
+    }
+
+    if (tab == ActiveTab::Updates) {
+        RefreshStartMenuStatus(app);
+    }
+
+    InvalidateRect(app.btnTabRecord, nullptr, FALSE);
+    InvalidateRect(app.btnTabUpdates, nullptr, FALSE);
+    InvalidateRect(app.hwnd, nullptr, FALSE);
 }
 
 Gdiplus::Color ToGdip(COLORREF c, BYTE alpha = 255) noexcept {
@@ -504,7 +585,6 @@ void UpdateUiState(AppState& app) {
     EnableWindow(app.cbMic, settingsEnabled);
     EnableWindow(app.btnBrowse, settingsEnabled);
     EnableWindow(app.btnOpenFolder, TRUE);
-    // Kazanç kontrolleri kayıt sırasında da canlı ayarlanabilir
     EnableWindow(app.cbSysGain, stopping ? FALSE : TRUE);
     EnableWindow(app.cbMicGain, stopping ? FALSE : TRUE);
 
@@ -521,11 +601,25 @@ void UpdateUiState(AppState& app) {
     SetWindowTextW(app.btnPause,
         st.paused ? L"Devam Et (Ctrl+Shift+P)" : L"Duraklat (Ctrl+Shift+P)");
 
+    // Güncelleme sekmesi butonları
+    EnableWindow(app.btnCheckUpdate, app.updateBusy ? FALSE : TRUE);
+    EnableWindow(app.btnInstallUpdate, (app.updateAvailable && !app.updateBusy && !busy) ? TRUE : FALSE);
+    SetWindowTextW(app.btnCheckUpdate, app.updateBusy ? L"Kontrol Ediliyor..." : L"Güncellemeleri Kontrol Et");
+    SetWindowTextW(app.btnAddStartMenu, app.startMenuRegistered ? L"Kısayolu Yenile" : L"Başlat Menüsüne Ekle");
+
+    InvalidateRect(app.btnTabUpdates, nullptr, FALSE);
     InvalidateRect(app.btnStartStop, nullptr, FALSE);
     InvalidateRect(app.btnPause, nullptr, FALSE);
     InvalidateRect(app.btnRefresh, nullptr, FALSE);
     InvalidateRect(app.btnBrowse, nullptr, FALSE);
+    InvalidateRect(app.btnCheckUpdate, nullptr, FALSE);
+    InvalidateRect(app.btnInstallUpdate, nullptr, FALSE);
+    InvalidateRect(app.btnAddStartMenu, nullptr, FALSE);
     InvalidateRect(app.hwnd, &app.rcStatusCard, FALSE);
+    if (app.activeTab == ActiveTab::Updates) {
+        InvalidateRect(app.hwnd, &app.rcCardUpdate, FALSE);
+        InvalidateRect(app.hwnd, &app.rcCardShortcut, FALSE);
+    }
 
     if (stopping) {
         UpdateTrayTooltip(app, WINSHOT_APP_NAME_W L" " WINSHOT_VERSION_TAG L" - Kayıt sonlandırılıyor...");
@@ -543,6 +637,58 @@ void UpdateUiState(AppState& app) {
     } else {
         UpdateTrayTooltip(app, WINSHOT_APP_NAME_W L" " WINSHOT_VERSION_TAG L" - Hazır (Ctrl+Shift+R)");
     }
+}
+
+void StartUpdateCheckAsync(AppState& app) {
+    if (app.updateBusy) return;
+    if (app.updateThread.joinable()) {
+        app.updateThread.join();
+    }
+
+    app.updateBusy = true;
+    app.updateAvailable = false;
+    app.updateStatusText = L"GitHub Releases kontrol ediliyor...";
+    app.updateStatusColor = kColTextBlue;
+    UpdateUiState(app);
+
+    const HWND hwnd = app.hwnd;
+    app.updateThread = std::thread([hwnd]() {
+        auto* result = new UpdateCheckResult(CheckForUpdatesSync());
+        if (!PostMessageW(hwnd, WM_APP_UPDATE_CHECK_DONE, 0, reinterpret_cast<LPARAM>(result))) {
+            delete result;
+        }
+    });
+}
+
+void StartUpdateInstallAsync(AppState& app) {
+    if (app.updateBusy || !app.updateAvailable || app.updateDownloadUrl.empty()) return;
+    if (app.recorder->IsRecording() || app.recorder->IsStopping()) {
+        MessageBoxW(app.hwnd, L"Güncelleme başlatmadan önce aktif kaydı durdurun.", L"WinShot", MB_ICONWARNING);
+        return;
+    }
+    if (app.updateThread.joinable()) {
+        app.updateThread.join();
+    }
+
+    app.updateBusy = true;
+    app.updateStatusText = L"Yeni sürüm indiriliyor (" + app.updateLatestTag + L")...";
+    app.updateStatusColor = kColTextBlue;
+    UpdateUiState(app);
+
+    const HWND hwnd = app.hwnd;
+    const std::wstring url = app.updateDownloadUrl;
+    app.updateThread = std::thread([hwnd, url]() {
+        auto* result = new UpdateInstallResult(DownloadAndLaunchUpdate(
+            url,
+            [hwnd](uint64_t downloaded, uint64_t total) {
+                PostMessageW(hwnd, WM_APP_UPDATE_PROGRESS,
+                    static_cast<WPARAM>(downloaded / 1024),
+                    static_cast<LPARAM>(total / 1024));
+            }));
+        if (!PostMessageW(hwnd, WM_APP_UPDATE_INSTALL_DONE, 0, reinterpret_cast<LPARAM>(result))) {
+            delete result;
+        }
+    });
 }
 
 void StopRecordingAsync(AppState& app, bool fromWindowClosed) {
@@ -601,7 +747,6 @@ void ToggleRecording(AppState& app) {
     cfg.micGain = GetSelectedMicGain(app);
     cfg.outputFolder = app.outputFolder;
 
-    // Önizleme monitörünü tamamen (join ile) durdur ve WASAPI cihazının serbest kalması için kısa bekle
     if (app.audioMonitor) {
         const bool wasMonitoring = app.audioMonitor->IsRunning();
         app.audioMonitor->Stop();
@@ -701,12 +846,12 @@ void DrawVuMeter(AppState& app, const DRAWITEMSTRUCT* dis, const VuMeterState& s
         if (lvl > 0.002f) {
             const float greenEnd = std::min(lvl, kYellowStart);
             if (greenEnd > 0.0f) {
-                Gdiplus::SolidBrush brGreen(Gdiplus::Color(255, 34, 197, 94)); // #22C55E
+                Gdiplus::SolidBrush brGreen(Gdiplus::Color(255, 34, 197, 94));
                 g.FillRectangle(&brGreen, innerX, innerY, innerW * greenEnd + 0.5f, innerH);
             }
             if (lvl > kYellowStart) {
                 const float yellowEnd = std::min(lvl, kRedStart);
-                Gdiplus::SolidBrush brYellow(Gdiplus::Color(255, 245, 158, 11)); // #F59E0B
+                Gdiplus::SolidBrush brYellow(Gdiplus::Color(255, 245, 158, 11));
                 g.FillRectangle(&brYellow,
                     innerX + innerW * kYellowStart,
                     innerY,
@@ -714,7 +859,7 @@ void DrawVuMeter(AppState& app, const DRAWITEMSTRUCT* dis, const VuMeterState& s
                     innerH);
             }
             if (lvl > kRedStart) {
-                Gdiplus::SolidBrush brRed(Gdiplus::Color(255, 239, 68, 68)); // #EF4444
+                Gdiplus::SolidBrush brRed(Gdiplus::Color(255, 239, 68, 68));
                 g.FillRectangle(&brRed,
                     innerX + innerW * kRedStart,
                     innerY,
@@ -723,7 +868,6 @@ void DrawVuMeter(AppState& app, const DRAWITEMSTRUCT* dis, const VuMeterState& s
             }
         }
 
-        // Peak-hold göstergesi
         const float pk = std::clamp(state.peakHold, 0.0f, 1.0f);
         if (pk > 0.015f) {
             Gdiplus::Color pkCol = Gdiplus::Color(230, 134, 239, 172);
@@ -736,7 +880,6 @@ void DrawVuMeter(AppState& app, const DRAWITEMSTRUCT* dis, const VuMeterState& s
             g.FillRectangle(&pkBrush, pkX, innerY, pkW, innerH);
         }
 
-        // İnce bölge ayracı çizgileri (sarı ve kırmızı eşikleri)
         Gdiplus::Pen tickPen(Gdiplus::Color(90, 15, 17, 22), 1.0f);
         g.DrawLine(&tickPen, innerX + innerW * kYellowStart, innerY, innerX + innerW * kYellowStart, innerY + innerH);
         g.DrawLine(&tickPen, innerX + innerW * kRedStart, innerY, innerX + innerW * kRedStart, innerY + innerH);
@@ -768,7 +911,11 @@ void DrawOwnerDrawButton(AppState& app, const DRAWITEMSTRUCT* dis) {
     HBITMAP memBmp = CreateCompatibleBitmap(dis->hDC, w, h);
     HGDIOBJ oldBmp = SelectObject(memDC, memBmp);
 
-    const bool insideCard = (id == IDC_BTN_REFRESH || id == IDC_BTN_BROWSE || id == IDC_BTN_OPEN_FOLDER);
+    const bool isTabBtn = (id == IDC_TAB_RECORD || id == IDC_TAB_UPDATES);
+    const bool insideCard = (
+        id == IDC_BTN_REFRESH || id == IDC_BTN_BROWSE || id == IDC_BTN_OPEN_FOLDER ||
+        id == IDC_BTN_CHECK_UPDATE || id == IDC_BTN_INSTALL_UPDATE || id == IDC_BTN_ADD_STARTMENU);
+
     const RECT localRc{ 0, 0, w, h };
     FillRect(memDC, &localRc, insideCard ? app.brushCardBg : app.brushWindowBg);
 
@@ -783,8 +930,25 @@ void DrawOwnerDrawButton(AppState& app, const DRAWITEMSTRUCT* dis) {
     COLORREF borderCol = RGB(58, 65, 80);
     COLORREF textCol = kColTextPrimary;
     bool drawLiveDot = false;
+    bool drawUpdateDot = false;
 
-    if (id == IDC_BTN_START_STOP) {
+    if (isTabBtn) {
+        const bool selected =
+            (id == IDC_TAB_RECORD && app.activeTab == ActiveTab::Record) ||
+            (id == IDC_TAB_UPDATES && app.activeTab == ActiveTab::Updates);
+        if (selected) {
+            fillCol = RGB(37, 99, 235);
+            borderCol = RGB(96, 165, 250);
+            textCol = RGB(255, 255, 255);
+        } else {
+            fillCol = hovered ? RGB(36, 40, 50) : RGB(26, 29, 36);
+            borderCol = hovered ? RGB(64, 72, 88) : RGB(42, 47, 58);
+            textCol = hovered ? kColTextPrimary : kColTextSecondary;
+        }
+        if (id == IDC_TAB_UPDATES && app.updateAvailable) {
+            drawUpdateDot = true;
+        }
+    } else if (id == IDC_BTN_START_STOP) {
         if (disabled || isStopping) {
             fillCol = RGB(38, 46, 64);
             borderCol = RGB(52, 66, 94);
@@ -797,6 +961,26 @@ void DrawOwnerDrawButton(AppState& app, const DRAWITEMSTRUCT* dis) {
         } else {
             fillCol = pressed ? RGB(29, 78, 216) : (hovered ? RGB(59, 130, 246) : RGB(37, 99, 235));
             borderCol = RGB(96, 165, 250);
+            textCol = RGB(255, 255, 255);
+        }
+    } else if (id == IDC_BTN_CHECK_UPDATE) {
+        if (disabled) {
+            fillCol = RGB(34, 42, 60);
+            borderCol = RGB(48, 60, 84);
+            textCol = RGB(148, 163, 184);
+        } else {
+            fillCol = pressed ? RGB(29, 78, 216) : (hovered ? RGB(59, 130, 246) : RGB(37, 99, 235));
+            borderCol = RGB(96, 165, 250);
+            textCol = RGB(255, 255, 255);
+        }
+    } else if (id == IDC_BTN_INSTALL_UPDATE) {
+        if (disabled) {
+            fillCol = RGB(30, 34, 42);
+            borderCol = RGB(45, 50, 62);
+            textCol = RGB(92, 100, 116);
+        } else {
+            fillCol = pressed ? RGB(21, 128, 61) : (hovered ? RGB(34, 197, 94) : RGB(22, 163, 74));
+            borderCol = RGB(74, 222, 128);
             textCol = RGB(255, 255, 255);
         }
     } else if (id == IDC_BTN_PAUSE) {
@@ -821,19 +1005,20 @@ void DrawOwnerDrawButton(AppState& app, const DRAWITEMSTRUCT* dis) {
         }
     }
 
-    const float radius = static_cast<float>(S(insideCard ? 6 : 8));
+    const bool compactCardBtn = (id == IDC_BTN_REFRESH || id == IDC_BTN_BROWSE || id == IDC_BTN_OPEN_FOLDER);
+    const float radius = static_cast<float>(S(isTabBtn ? 7 : (compactCardBtn ? 6 : 8)));
     FillAndStrokeRoundRect(
         g, localRc, radius,
         ToGdip(fillCol),
-        ToGdip(focused && !disabled ? RGB(147, 197, 253) : borderCol),
-        focused && !disabled ? 1.5f : 1.0f);
+        ToGdip(focused && !disabled && !isTabBtn ? RGB(147, 197, 253) : borderCol),
+        focused && !disabled && !isTabBtn ? 1.5f : 1.0f);
 
     wchar_t text[128]{};
     GetWindowTextW(btn, text, static_cast<int>(std::size(text)));
 
     SetBkMode(memDC, TRANSPARENT);
     SetTextColor(memDC, textCol);
-    HGDIOBJ oldFont = SelectObject(memDC, insideCard ? app.fontRegular : app.fontSemiBold);
+    HGDIOBJ oldFont = SelectObject(memDC, compactCardBtn ? app.fontRegular : app.fontSemiBold);
 
     RECT textRc = localRc;
     if (drawLiveDot) {
@@ -855,6 +1040,22 @@ void DrawOwnerDrawButton(AppState& app, const DRAWITEMSTRUCT* dis) {
 
         textRc.left = startX + dotSize + gap;
         DrawTextW(memDC, text, -1, &textRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    } else if (drawUpdateDot) {
+        SIZE sz{};
+        GetTextExtentPoint32W(memDC, text, static_cast<int>(wcslen(text)), &sz);
+        const int dotSize = S(7);
+        const int gap = S(6);
+        const int totalW = sz.cx + gap + dotSize;
+        const int startX = (w - totalW) / 2;
+        textRc.left = startX;
+        DrawTextW(memDC, text, -1, &textRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+        Gdiplus::SolidBrush updDot(Gdiplus::Color(255, 74, 222, 128));
+        g.FillEllipse(&updDot,
+            static_cast<float>(startX + sz.cx + gap),
+            static_cast<float>((h - dotSize) / 2),
+            static_cast<float>(dotSize),
+            static_cast<float>(dotSize));
     } else {
         DrawTextW(memDC, text, -1, &textRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
@@ -888,7 +1089,7 @@ void PaintMainWindow(AppState& app) {
     Gdiplus::Graphics g(memDC);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 
-    // 2. Üst Başlık Şeridi (Minimalist WinShot Vizör Simgesi + Merkezi Sürüm)
+    // 2. Üst Başlık Şeridi (Simge + WinShot + Merkezi Sürüm; sağda Kayıt/Güncellemeler sekmeleri)
     {
         if (app.trayIcon) {
             DrawIconEx(memDC, S(16), S(16), app.trayIcon, S(18), S(18), 0, nullptr, DI_NORMAL);
@@ -897,35 +1098,26 @@ void PaintMainWindow(AppState& app) {
         SetBkMode(memDC, TRANSPARENT);
         HGDIOBJ oldFont = SelectObject(memDC, app.fontTitle);
         SetTextColor(memDC, kColTextPrimary);
-        RECT rcBrand{ S(40), S(12), S(140), S(38) };
+        RECT rcBrand{ S(40), S(12), S(130), S(38) };
         DrawTextW(memDC, WINSHOT_APP_NAME_W, -1, &rcBrand, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
         SelectObject(memDC, app.fontSmall);
         SetTextColor(memDC, kColTextMuted);
-        RECT rcSub{ S(120), S(15), S(414), S(38) };
-        DrawTextW(memDC, WINSHOT_VERSION_TAG L" · Windows 10 Donanım Ekran Kaydedici", -1, &rcSub, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-
-        RECT rcBadge{ S(422), S(14), S(548), S(36) };
-        FillAndStrokeRoundRect(g, rcBadge, static_cast<float>(S(11)),
-            ToGdip(kColCardBg), ToGdip(kColCardBorder), 1.0f);
-        SetTextColor(memDC, kColTextSecondary);
-        DrawTextW(memDC, L"H.264 · fMP4 · GPU", -1, &rcBadge, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        RECT rcSub{ S(118), S(15), S(338), S(38) };
+        DrawTextW(memDC, WINSHOT_VERSION_TAG L" · Windows 10 Ekran Kaydedici", -1, &rcSub, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
         SelectObject(memDC, oldFont);
     }
 
-    // 3. Ayar Kartları (#1D2026)
     const float cardRadius = static_cast<float>(S(10));
-    FillAndStrokeRoundRect(g, app.rcCardVideo, cardRadius, ToGdip(kColCardBg), ToGdip(kColCardBorder), 1.0f);
-    FillAndStrokeRoundRect(g, app.rcCardAudio, cardRadius, ToGdip(kColCardBg), ToGdip(kColCardBorder), 1.0f);
-    FillAndStrokeRoundRect(g, app.rcStatusCard, cardRadius, ToGdip(kColCardBg), ToGdip(kColCardBorder), 1.0f);
 
-    // Klasör kutusu çerçevesi
-    FillAndStrokeRoundRect(g, app.rcFolderBox, static_cast<float>(S(5)),
-        ToGdip(kColInputBg), ToGdip(kColInputBorder), 1.0f);
+    // 3. Aktif Sekme Kartları
+    if (app.activeTab == ActiveTab::Record) {
+        FillAndStrokeRoundRect(g, app.rcCardVideo, cardRadius, ToGdip(kColCardBg), ToGdip(kColCardBorder), 1.0f);
+        FillAndStrokeRoundRect(g, app.rcCardAudio, cardRadius, ToGdip(kColCardBg), ToGdip(kColCardBorder), 1.0f);
+        FillAndStrokeRoundRect(g, app.rcFolderBox, static_cast<float>(S(5)),
+            ToGdip(kColInputBg), ToGdip(kColInputBorder), 1.0f);
 
-    // 4. Bölüm Başlıkları + Kazanç Sütun Etiketi
-    {
         SetBkMode(memDC, TRANSPARENT);
         HGDIOBJ oldFont = SelectObject(memDC, app.fontSection);
         SetTextColor(memDC, kColTextMuted);
@@ -943,9 +1135,63 @@ void PaintMainWindow(AppState& app) {
         DrawTextW(memDC, L"KAZANÇ", -1, &rcGainHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         SelectObject(memDC, oldFont);
+    } else {
+        // Güncellemeler Sekmesi Kartları
+        FillAndStrokeRoundRect(g, app.rcCardUpdate, cardRadius, ToGdip(kColCardBg), ToGdip(kColCardBorder), 1.0f);
+        FillAndStrokeRoundRect(g, app.rcNotesBox, static_cast<float>(S(6)),
+            ToGdip(kColInputBg), ToGdip(kColInputBorder), 1.0f);
+        FillAndStrokeRoundRect(g, app.rcCardShortcut, cardRadius, ToGdip(kColCardBg), ToGdip(kColCardBorder), 1.0f);
+
+        SetBkMode(memDC, TRANSPARENT);
+        HGDIOBJ oldFont = SelectObject(memDC, app.fontSection);
+        SetTextColor(memDC, kColTextMuted);
+
+        RECT rcSecUpd{ app.rcCardUpdate.left + S(14), app.rcCardUpdate.top + S(10),
+                       app.rcCardUpdate.right - S(14), app.rcCardUpdate.top + S(26) };
+        DrawTextW(memDC, L"GÜNCELLEME MERKEZİ (GITHUB RELEASES)", -1, &rcSecUpd, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+        SelectObject(memDC, app.fontSemiBold);
+        SetTextColor(memDC, kColTextPrimary);
+        RECT rcCurVer{ app.rcCardUpdate.left + S(14), app.rcCardUpdate.top + S(32),
+                       app.rcCardUpdate.right - S(14), app.rcCardUpdate.top + S(52) };
+        DrawTextW(memDC, L"Mevcut Sürüm: " WINSHOT_VERSION_TAG L"   ·   Windows 10 (64-bit) Statik /MT",
+            -1, &rcCurVer, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+        SelectObject(memDC, app.fontRegular);
+        SetTextColor(memDC, app.updateStatusColor);
+        RECT rcUpdSt{ app.rcCardUpdate.left + S(14), app.rcCardUpdate.top + S(54),
+                      app.rcCardUpdate.right - S(14), app.rcCardUpdate.top + S(74) };
+        DrawTextW(memDC, app.updateStatusText.c_str(), -1, &rcUpdSt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+        SelectObject(memDC, app.fontSection);
+        SetTextColor(memDC, kColTextMuted);
+        RECT rcNotesLbl{ app.rcCardUpdate.left + S(14), app.rcCardUpdate.top + S(78),
+                         app.rcCardUpdate.right - S(14), app.rcCardUpdate.top + S(94) };
+        DrawTextW(memDC, L"SÜRÜM NOTLARI", -1, &rcNotesLbl, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+        // Kart 2: Başlat Menüsü Entegrasyonu
+        RECT rcSecSc{ app.rcCardShortcut.left + S(14), app.rcCardShortcut.top + S(10),
+                      app.rcCardShortcut.right - S(14), app.rcCardShortcut.top + S(26) };
+        DrawTextW(memDC, L"BAŞLAT MENÜSÜ ENTEGRASYONU", -1, &rcSecSc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+        SelectObject(memDC, app.fontSemiBold);
+        SetTextColor(memDC, app.startMenuRegistered ? kColTextGreen : kColTextWarning);
+        RECT rcScSt{ app.rcCardShortcut.left + S(14), app.rcCardShortcut.top + S(34),
+                     app.rcCardShortcut.left + S(350), app.rcCardShortcut.top + S(54) };
+        DrawTextW(memDC, app.startMenuStatusText.c_str(), -1, &rcScSt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+        SelectObject(memDC, app.fontSmall);
+        SetTextColor(memDC, kColTextMuted);
+        RECT rcScSub{ app.rcCardShortcut.left + S(14), app.rcCardShortcut.top + S(56),
+                      app.rcCardShortcut.left + S(350), app.rcCardShortcut.top + S(76) };
+        DrawTextW(memDC, L"Kurulum gerektirmez · Arama kapalı olsa da Başlat'ta görünür.",
+            -1, &rcScSub, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+        SelectObject(memDC, oldFont);
     }
 
-    // 5. Alt Durum Çubuğu
+    // 4. Alt Durum Çubuğu (Her İki Sekmede Sabit)
+    FillAndStrokeRoundRect(g, app.rcStatusCard, cardRadius, ToGdip(kColCardBg), ToGdip(kColCardBorder), 1.0f);
     {
         const auto st = app.recorder->GetStats();
         const bool stopping = app.recorder->IsStopping();
@@ -1100,58 +1346,84 @@ void CreateControls(AppState& app) {
         return btn;
     };
 
-    app.rcCardVideo  = { S(16), S(50),  S(548), S(190) };
-    app.rcCardAudio  = { S(16), S(202), S(548), S(384) };
-    app.rcStatusCard = { S(16), S(442), S(548), S(494) };
+    auto addRec = [&](HWND h) -> HWND { app.recordControls.push_back(h); return h; };
+    auto addUpd = [&](HWND h) -> HWND { app.updateControls.push_back(h); return h; };
+
+    // Üst Sekme Seçici (Kayıt / Güncellemeler)
+    app.btnTabRecord  = makeModernBtn(L"Kayıt",         344, 12,  76, 26, IDC_TAB_RECORD);
+    app.btnTabUpdates = makeModernBtn(L"Güncellemeler", 426, 12, 122, 26, IDC_TAB_UPDATES);
+
+    // Kart geometrileri
+    app.rcCardVideo    = { S(16), S(50),  S(548), S(190) };
+    app.rcCardAudio    = { S(16), S(202), S(548), S(384) };
+    app.rcCardUpdate   = { S(16), S(50),  S(548), S(330) };
+    app.rcNotesBox     = { S(30), S(148), S(534), S(270) };
+    app.rcCardShortcut = { S(16), S(342), S(548), S(430) };
+    app.rcStatusCard   = { S(16), S(442), S(548), S(494) };
 
     constexpr int labelX = 30;
     constexpr int labelW = 128;
     constexpr int ctrlX  = 164;
     constexpr int fullW  = 370;
 
-    // Kart 1: Görüntü ve Kodlama
+    // ==================== KAYIT SEKMESİ ====================
     int y = 84;
-    makeCtrl(L"STATIC", L"Görüntü Kaynağı:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0);
-    app.cbSource = makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ctrlX, y, 284, 240, IDC_COMBO_SOURCE);
-    app.btnRefresh = makeModernBtn(L"Yenile", ctrlX + 292, y, 78, 24, IDC_BTN_REFRESH);
+    addRec(makeCtrl(L"STATIC", L"Görüntü Kaynağı:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0));
+    app.cbSource = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ctrlX, y, 284, 240, IDC_COMBO_SOURCE));
+    app.btnRefresh = addRec(makeModernBtn(L"Yenile", ctrlX + 292, y, 78, 24, IDC_BTN_REFRESH));
 
     y += 34;
-    makeCtrl(L"STATIC", L"Çözünürlük:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0);
-    app.cbRes = makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX, y, 184, 160, IDC_COMBO_RES);
-    makeCtrl(L"STATIC", L"FPS:", SS_RIGHT | SS_CENTERIMAGE, ctrlX + 192, y, 34, 24, 0);
-    app.cbFps = makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX + 232, y, 138, 140, IDC_COMBO_FPS);
+    addRec(makeCtrl(L"STATIC", L"Çözünürlük:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0));
+    app.cbRes = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX, y, 184, 160, IDC_COMBO_RES));
+    addRec(makeCtrl(L"STATIC", L"FPS:", SS_RIGHT | SS_CENTERIMAGE, ctrlX + 192, y, 34, 24, 0));
+    app.cbFps = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX + 232, y, 138, 140, IDC_COMBO_FPS));
 
     y += 34;
-    makeCtrl(L"STATIC", L"Bitrate (H.264):", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0);
-    app.cbBitrate = makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX, y, fullW, 160, IDC_COMBO_BITRATE);
+    addRec(makeCtrl(L"STATIC", L"Bitrate (H.264):", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0));
+    app.cbBitrate = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX, y, fullW, 160, IDC_COMBO_BITRATE));
 
-    // Kart 2: Ses, Kazanç, Canlı VU Metreler ve Çıktı
     y = 236;
-    makeCtrl(L"STATIC", L"Sistem Sesi:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0);
-    app.cbLoopback = makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ctrlX, y, 274, 200, IDC_COMBO_LOOPBACK);
-    app.cbSysGain = makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX + 280, y, 90, 180, IDC_COMBO_SYS_GAIN);
-    app.vuLoopback = makeCtrl(L"STATIC", L"", SS_OWNERDRAW, ctrlX, y + 30, fullW, 10, IDC_VU_LOOPBACK);
+    addRec(makeCtrl(L"STATIC", L"Sistem Sesi:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0));
+    app.cbLoopback = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ctrlX, y, 274, 200, IDC_COMBO_LOOPBACK));
+    app.cbSysGain = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX + 280, y, 90, 180, IDC_COMBO_SYS_GAIN));
+    app.vuLoopback = addRec(makeCtrl(L"STATIC", L"", SS_OWNERDRAW, ctrlX, y + 30, fullW, 10, IDC_VU_LOOPBACK));
 
     y = 288;
-    makeCtrl(L"STATIC", L"Mikrofon:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0);
-    app.cbMic = makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ctrlX, y, 274, 200, IDC_COMBO_MIC);
-    app.cbMicGain = makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX + 280, y, 90, 180, IDC_COMBO_MIC_GAIN);
-    app.vuMic = makeCtrl(L"STATIC", L"", SS_OWNERDRAW, ctrlX, y + 30, fullW, 10, IDC_VU_MIC);
+    addRec(makeCtrl(L"STATIC", L"Mikrofon:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0));
+    app.cbMic = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ctrlX, y, 274, 200, IDC_COMBO_MIC));
+    app.cbMicGain = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX + 280, y, 90, 180, IDC_COMBO_MIC_GAIN));
+    app.vuMic = addRec(makeCtrl(L"STATIC", L"", SS_OWNERDRAW, ctrlX, y + 30, fullW, 10, IDC_VU_MIC));
 
     y = 344;
-    makeCtrl(L"STATIC", L"Kayıt Klasörü:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0);
+    addRec(makeCtrl(L"STATIC", L"Kayıt Klasörü:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0));
     app.rcFolderBox = { S(ctrlX), S(y), S(ctrlX + 204), S(y + 24) };
-    app.editFolder = makeCtrl(L"EDIT", app.outputFolder.c_str(),
-        ES_READONLY | ES_AUTOHSCROLL, ctrlX + 4, y + 4, 196, 17, IDC_EDIT_FOLDER);
+    app.editFolder = addRec(makeCtrl(L"EDIT", app.outputFolder.c_str(),
+        ES_READONLY | ES_AUTOHSCROLL, ctrlX + 4, y + 4, 196, 17, IDC_EDIT_FOLDER));
     SendMessageW(app.editFolder, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(S(4), S(4)));
-    app.btnBrowse = makeModernBtn(L"Gözat...", ctrlX + 210, y, 76, 24, IDC_BTN_BROWSE);
-    app.btnOpenFolder = makeModernBtn(L"Kayıtlar", ctrlX + 292, y, 78, 24, IDC_BTN_OPEN_FOLDER);
+    app.btnBrowse = addRec(makeModernBtn(L"Gözat...", ctrlX + 210, y, 76, 24, IDC_BTN_BROWSE));
+    app.btnOpenFolder = addRec(makeModernBtn(L"Kayıtlar", ctrlX + 292, y, 78, 24, IDC_BTN_OPEN_FOLDER));
 
-    // Aksiyon Butonları
     y = 396;
-    app.btnStartStop = makeModernBtn(L"Kaydı Başlat (Ctrl+Shift+R)", 16, y, 224, 36, IDC_BTN_START_STOP);
-    app.btnPause = makeModernBtn(L"Duraklat (Ctrl+Shift+P)", 248, y, 178, 36, IDC_BTN_PAUSE);
-    app.btnTray = makeModernBtn(L"Tepsiye Küçült", 434, y, 114, 36, IDC_BTN_TRAY);
+    app.btnStartStop = addRec(makeModernBtn(L"Kaydı Başlat (Ctrl+Shift+R)", 16, y, 224, 36, IDC_BTN_START_STOP));
+    app.btnPause = addRec(makeModernBtn(L"Duraklat (Ctrl+Shift+P)", 248, y, 178, 36, IDC_BTN_PAUSE));
+    app.btnTray = addRec(makeModernBtn(L"Tepsiye Küçült", 434, y, 114, 36, IDC_BTN_TRAY));
+
+    // ==================== GÜNCELLEMELER SEKMESİ ====================
+    const wchar_t* defaultNotes =
+        L"WinShot " WINSHOT_VERSION_TAG L" kurulu.\r\n"
+        L"- Başlat Menüsü otomatik kısayolu (WinShot.lnk)\r\n"
+        L"- Dahili GitHub Releases WinHTTP otomatik güncelleyici\r\n"
+        L"- Tam taşınabilir statik /MT derleme (harici DLL gerektirmez)\r\n\r\n"
+        L"Yeni sürümleri denetlemek için \"Güncellemeleri Kontrol Et\" butonuna tıklayın.";
+    app.editReleaseNotes = addUpd(makeCtrl(
+        L"EDIT", defaultNotes,
+        ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL,
+        36, 154, 492, 110, IDC_EDIT_RELEASE_NOTES, app.fontSmall));
+    SendMessageW(app.editReleaseNotes, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(S(4), S(4)));
+
+    app.btnCheckUpdate = addUpd(makeModernBtn(L"Güncellemeleri Kontrol Et", 30, 282, 246, 34, IDC_BTN_CHECK_UPDATE));
+    app.btnInstallUpdate = addUpd(makeModernBtn(L"Şimdi Güncelle", 288, 282, 246, 34, IDC_BTN_INSTALL_UPDATE));
+    app.btnAddStartMenu = addUpd(makeModernBtn(L"Başlat Menüsüne Ekle", 374, 378, 160, 34, IDC_BTN_ADD_STARTMENU));
 
     ApplyDarkComboTheme(app.cbSource);
     ApplyDarkComboTheme(app.cbRes);
@@ -1162,6 +1434,7 @@ void CreateControls(AppState& app) {
     ApplyDarkComboTheme(app.cbMic);
     ApplyDarkComboTheme(app.cbMicGain);
     SetWindowTheme(app.editFolder, L"DarkMode_Explorer", nullptr);
+    SetWindowTheme(app.editReleaseNotes, L"DarkMode_Explorer", nullptr);
 
     for (const auto& r : kResolutions) {
         SendMessageW(app.cbRes, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(r.label));
@@ -1194,6 +1467,7 @@ void CreateControls(AppState& app) {
 
     PopulateSources(app);
     PopulateAudioDevices(app);
+    SwitchTab(app, ActiveTab::Record);
 }
 
 LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -1207,6 +1481,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(app));
 
         EnableDarkTitleBar(hwnd);
+
+        // İlk açılışta Başlat Menüsü kısayolunu otomatik oluştur/güncelle
+        std::wstring shortcutErr;
+        EnsureStartMenuShortcut(false, shortcutErr);
+        RefreshStartMenuStatus(*app);
 
         app->outputFolder = GetDefaultVideosFolder();
         app->recorder = std::make_unique<Recorder>();
@@ -1287,7 +1566,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         if (app) {
             HDC hdc = reinterpret_cast<HDC>(wParam);
             HWND ctrl = reinterpret_cast<HWND>(lParam);
-            if (ctrl == app->editFolder) {
+            if (ctrl == app->editFolder || ctrl == app->editReleaseNotes) {
                 SetTextColor(hdc, kColTextPrimary);
                 SetBkColor(hdc, kColInputBg);
                 return reinterpret_cast<LRESULT>(app->brushInputBg);
@@ -1331,7 +1610,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 app->pulseOn = !app->pulseOn;
                 UpdateUiState(*app);
             }
-        } else if (wParam == ID_TIMER_VU && IsWindowVisible(hwnd)) {
+        } else if (wParam == ID_TIMER_VU && IsWindowVisible(hwnd) && app->activeTab == ActiveTab::Record) {
             const bool rec = app->recorder->IsRecording();
             const float rawSys = rec ? app->recorder->GetLoopbackLevel() : app->audioMonitor->GetLoopbackLevel();
             const float rawMic = rec ? app->recorder->GetMicLevel() : app->audioMonitor->GetMicLevel();
@@ -1380,6 +1659,76 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         return 0;
     }
 
+    case WM_APP_UPDATE_CHECK_DONE: {
+        std::unique_ptr<UpdateCheckResult> res(reinterpret_cast<UpdateCheckResult*>(lParam));
+        if (app && res) {
+            app->updateBusy = false;
+            if (!res->success) {
+                app->updateAvailable = false;
+                app->updateStatusText = L"Kontrol başarısız: " + res->errorMessage;
+                app->updateStatusColor = kColTextWarning;
+            } else if (res->updateAvailable) {
+                app->updateAvailable = true;
+                app->updateLatestTag = res->latestTag;
+                app->updateDownloadUrl = res->downloadUrl;
+                app->updateStatusText = L"Yeni sürüm mevcut: " + res->latestTag + L" — tek tıkla güncelleyebilirsiniz.";
+                app->updateStatusColor = kColTextGreen;
+                if (!res->releaseNotes.empty()) {
+                    SetWindowTextW(app->editReleaseNotes, res->releaseNotes.c_str());
+                }
+            } else {
+                app->updateAvailable = false;
+                app->updateLatestTag = res->latestTag;
+                app->updateDownloadUrl.clear();
+                app->updateStatusText = L"WinShot güncel (" WINSHOT_VERSION_TAG L")";
+                app->updateStatusColor = kColTextGreen;
+                if (!res->releaseNotes.empty()) {
+                    SetWindowTextW(app->editReleaseNotes, res->releaseNotes.c_str());
+                }
+            }
+            UpdateUiState(*app);
+        }
+        return 0;
+    }
+
+    case WM_APP_UPDATE_PROGRESS:
+        if (app && app->updateBusy) {
+            const uint64_t dlKb = static_cast<uint64_t>(wParam);
+            const uint64_t totKb = static_cast<uint64_t>(lParam);
+            wchar_t buf[128]{};
+            if (totKb > 0) {
+                const uint64_t pct = std::min<uint64_t>(100, (dlKb * 100) / totKb);
+                swprintf_s(buf, L"İndiriliyor... %%%llu (%llu KB / %llu KB)", pct, dlKb, totKb);
+            } else {
+                swprintf_s(buf, L"İndiriliyor... %llu KB", dlKb);
+            }
+            app->updateStatusText = buf;
+            app->updateStatusColor = kColTextBlue;
+            if (app->activeTab == ActiveTab::Updates) {
+                InvalidateRect(hwnd, &app->rcCardUpdate, FALSE);
+            }
+        }
+        return 0;
+
+    case WM_APP_UPDATE_INSTALL_DONE: {
+        std::unique_ptr<UpdateInstallResult> res(reinterpret_cast<UpdateInstallResult*>(lParam));
+        if (app && res) {
+            app->updateBusy = false;
+            if (res->success) {
+                app->updateStatusText = L"Güncelleme hazır, WinShot yeniden başlatılıyor...";
+                app->updateStatusColor = kColTextGreen;
+                UpdateUiState(*app);
+                DestroyWindow(hwnd);
+            } else {
+                app->updateStatusText = L"Güncelleme başarısız: " + res->errorMessage;
+                app->updateStatusColor = kColTextWarning;
+                UpdateUiState(*app);
+                MessageBoxW(hwnd, res->errorMessage.c_str(), L"WinShot — Güncelleme Hatası", MB_ICONERROR);
+            }
+        }
+        return 0;
+    }
+
     case WM_APP_TRAY:
         if (!app) break;
         if (LOWORD(lParam) == WM_LBUTTONDBLCLK) {
@@ -1416,6 +1765,29 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             }
         }
         switch (LOWORD(wParam)) {
+        case IDC_TAB_RECORD:
+            SwitchTab(*app, ActiveTab::Record);
+            break;
+        case IDC_TAB_UPDATES:
+            SwitchTab(*app, ActiveTab::Updates);
+            break;
+        case IDC_BTN_CHECK_UPDATE:
+            StartUpdateCheckAsync(*app);
+            break;
+        case IDC_BTN_INSTALL_UPDATE:
+            StartUpdateInstallAsync(*app);
+            break;
+        case IDC_BTN_ADD_STARTMENU: {
+            std::wstring err;
+            if (SUCCEEDED(EnsureStartMenuShortcut(true, err))) {
+                RefreshStartMenuStatus(*app);
+                UpdateUiState(*app);
+                MessageBoxW(hwnd, L"WinShot kısayolu Başlat Menüsüne eklendi.", L"WinShot", MB_ICONINFORMATION);
+            } else {
+                MessageBoxW(hwnd, err.c_str(), L"WinShot — Kısayol Hatası", MB_ICONERROR);
+            }
+            break;
+        }
         case IDC_BTN_REFRESH:
             PopulateSources(*app);
             PopulateAudioDevices(*app);
@@ -1466,6 +1838,9 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             KillTimer(hwnd, ID_TIMER_VU);
             UnregisterHotKey(hwnd, ID_HOTKEY_TOGGLE_REC);
             UnregisterHotKey(hwnd, ID_HOTKEY_TOGGLE_PAUSE);
+            if (app->updateThread.joinable()) {
+                app->updateThread.join();
+            }
             if (app->audioMonitor) {
                 app->audioMonitor->Stop();
                 app->audioMonitor.reset();
