@@ -44,6 +44,7 @@ public:
     bool LastStopTimedOut() const noexcept { return lastStopTimedOut_.load(std::memory_order_acquire); }
 
     void SetAudioGains(float loopbackGain, float micGain) noexcept;
+    void SetPreferredEncoderMode(EncoderMode mode);
     float GetLoopbackLevel() const noexcept;
     float GetMicLevel() const noexcept;
     RecordingStats GetStats() const;
@@ -83,21 +84,20 @@ private:
     int64_t pauseStartHns_ = 0;
     int64_t accumulatedPauseHns_ = 0;
 
-    bool hasLastVideoPts_ = false;
-    int64_t lastVideoPtsHns_ = 0;
-
     std::atomic<bool> stopRequested_{ false };
     std::atomic<bool> recording_{ false };
     std::atomic<bool> paused_{ false };
     std::atomic<bool> stopping_{ false };
     std::atomic<bool> lastStopTimedOut_{ false };
-    std::atomic<uint64_t> encodedVideoFrames_{ 0 };
-    std::atomic<uint64_t> droppedVideoFrames_{ 0 };
+    std::atomic<uint64_t> lastEncodedVideoFrames_{ 0 };
+    std::atomic<uint64_t> lastDroppedVideoFrames_{ 0 };
     std::shared_ptr<std::atomic<bool>> aliveToken_;
 
     mutable std::mutex warningMutex_;
     std::wstring audioWarning_;
 
+    mutable std::mutex encoderNameMutex_;
+    std::wstring hardwareEncoderName_;
     std::wstring encoderName_;
     std::wstring outputFilePath_;
 };

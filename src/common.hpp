@@ -14,6 +14,11 @@ enum class CaptureSourceType {
     Window
 };
 
+enum class EncoderMode {
+    Auto = 0,     // Otomatik (NVENC / Donanım)
+    Software = 1  // Yazılım (Microsoft H.264)
+};
+
 struct CaptureSource {
     CaptureSourceType type = CaptureSourceType::Monitor;
     HMONITOR monitor = nullptr;
@@ -36,6 +41,7 @@ struct RecordingConfig {
     uint32_t targetHeight = 0;  // 0 = Kaynak doğal çözünürlüğü
     uint32_t fps = 60;
     uint32_t bitrateKbps = 12000;
+    EncoderMode encoderMode = EncoderMode::Auto;
     std::wstring loopbackDeviceId; // Boş = varsayılan sistem sesi, kAudioDisabledId = kapalı
     std::wstring micDeviceId;      // Boş = varsayılan mikrofon, kAudioDisabledId = kapalı
     float loopbackGain = 1.0f;     // Varsayılan %100

@@ -84,6 +84,7 @@ constexpr int IDC_BTN_START_STOP = 215;
 constexpr int IDC_BTN_PAUSE = 216;
 constexpr int IDC_BTN_SCREENSHOT = 217;
 constexpr int IDC_BTN_TRAY = 218;
+constexpr int IDC_COMBO_ENCODER = 219;
 
 // Güncellemeler Sekmesi Kontrolleri
 constexpr int IDC_EDIT_RELEASE_NOTES = 240;
@@ -102,8 +103,12 @@ constexpr UINT IDM_TRAY_EXIT = 306;
 constexpr COLORREF kColWindowBg      = RGB(20, 22, 26);    // #14161A
 constexpr COLORREF kColCardBg        = RGB(29, 32, 38);    // #1D2026
 constexpr COLORREF kColCardBorder    = RGB(42, 47, 58);    // #2A2F3A
-constexpr COLORREF kColInputBg       = RGB(37, 41, 50);    // #252932
-constexpr COLORREF kColInputBorder   = RGB(54, 61, 75);    // #363D4B
+constexpr COLORREF kColInputBg       = RGB(26, 29, 36);    // #1A1D24
+constexpr COLORREF kColInputHover    = RGB(34, 38, 48);    // #222630
+constexpr COLORREF kColInputDisabled = RGB(22, 25, 32);    // #161920
+constexpr COLORREF kColInputBorder   = RGB(46, 52, 64);    // #2E3440
+constexpr COLORREF kColInputFocus    = RGB(59, 130, 246);  // #3B82F6
+constexpr COLORREF kColListSelect    = RGB(37, 99, 235);   // #2563EB
 constexpr COLORREF kColTextPrimary   = RGB(230, 232, 236); // #E6E8EC
 constexpr COLORREF kColTextSecondary = RGB(156, 163, 175); // #9CA3AF
 constexpr COLORREF kColTextMuted     = RGB(111, 119, 135); // #6F7787
@@ -113,7 +118,7 @@ constexpr COLORREF kColTextBlue      = RGB(96, 165, 250);  // #60A5FA
 
 // Sabit mantıksal pencere boyutları (96 DPI)
 constexpr int kWinW = 564;
-constexpr int kWinH = 508;
+constexpr int kWinH = 544;
 
 enum class ActiveTab {
     Record,
@@ -160,6 +165,10 @@ constexpr int kDefaultMicGainIdx = 3; // %200 (+6 dB)
 
 constexpr uint32_t kFpsOptions[] = { 60, 120, 30 };
 constexpr uint32_t kBitrateKbpsOptions[] = { 12000, 20000, 35000, 50000, 6000 };
+constexpr const wchar_t* kEncoderOptions[] = {
+    L"Otomatik (NVENC)",
+    L"Yazılım (Microsoft H.264)"
+};
 
 struct ButtonVisualState {
     bool hovered = false;
@@ -230,6 +239,7 @@ struct AppState {
     HWND cbRes = nullptr;
     HWND cbFps = nullptr;
     HWND cbBitrate = nullptr;
+    HWND cbEncoder = nullptr;
     HWND cbLoopback = nullptr;
     HWND cbSysGain = nullptr;
     HWND vuLoopback = nullptr;
@@ -261,6 +271,7 @@ struct AppState {
     RECT rcStatusCard{};
 
     std::unordered_map<HWND, ButtonVisualState> buttonStates;
+    std::unordered_map<HWND, ButtonVisualState> comboStates;
     VuMeterState vuSysState{};
     VuMeterState vuMicState{};
 
@@ -343,6 +354,11 @@ std::wstring GetSelectedMicId(const AppState& app) {
     return kAudioDisabledId;
 }
 
+EncoderMode GetSelectedEncoderMode(const AppState& app) {
+    const LRESULT idx = SendMessageW(app.cbEncoder, CB_GETCURSEL, 0, 0);
+    return (idx == 1) ? EncoderMode::Software : EncoderMode::Auto;
+}
+
 void RestartAudioPreview(AppState& app) {
     if (!app.audioMonitor || !app.recorder) return;
     if (app.recorder->IsRecording() || app.recorder->IsStopping() || !IsWindowVisible(app.hwnd)) {
@@ -396,6 +412,12 @@ void ApplyLoadedSettingsToUi(AppState& app) {
     if (s.bitrateIndex >= 0 && static_cast<size_t>(s.bitrateIndex) < std::size(kBitrateKbpsOptions)) {
         SendMessageW(app.cbBitrate, CB_SETCURSEL, static_cast<WPARAM>(s.bitrateIndex), 0);
     }
+    if (s.encoderIndex >= 0 && static_cast<size_t>(s.encoderIndex) < std::size(kEncoderOptions)) {
+        SendMessageW(app.cbEncoder, CB_SETCURSEL, static_cast<WPARAM>(s.encoderIndex), 0);
+    }
+    if (app.recorder) {
+        app.recorder->SetPreferredEncoderMode(GetSelectedEncoderMode(app));
+    }
     if (s.sysGainIndex >= 0 && static_cast<size_t>(s.sysGainIndex) < std::size(kSysGainOptions)) {
         SendMessageW(app.cbSysGain, CB_SETCURSEL, static_cast<WPARAM>(s.sysGainIndex), 0);
     }
@@ -422,6 +444,7 @@ void PersistCurrentSettings(AppState& app) {
     app.settings.resolutionIndex = static_cast<int>(SendMessageW(app.cbRes, CB_GETCURSEL, 0, 0));
     app.settings.fpsIndex = static_cast<int>(SendMessageW(app.cbFps, CB_GETCURSEL, 0, 0));
     app.settings.bitrateIndex = static_cast<int>(SendMessageW(app.cbBitrate, CB_GETCURSEL, 0, 0));
+    app.settings.encoderIndex = static_cast<int>(SendMessageW(app.cbEncoder, CB_GETCURSEL, 0, 0));
     app.settings.loopbackDeviceId = GetSelectedLoopbackId(app);
     app.settings.micDeviceId = GetSelectedMicId(app);
     app.settings.sysGainIndex = static_cast<int>(SendMessageW(app.cbSysGain, CB_GETCURSEL, 0, 0));
@@ -539,14 +562,213 @@ void EnableDarkTitleBar(HWND hwnd) {
 }
 
 void ApplyDarkComboTheme(HWND cb) {
-    if (FAILED(SetWindowTheme(cb, L"DarkMode_CFD", nullptr))) {
-        SetWindowTheme(cb, L"DarkMode_Explorer", nullptr);
-    }
+    SetWindowTheme(cb, L"", L"");
     COMBOBOXINFO cbi{};
     cbi.cbSize = sizeof(cbi);
     if (GetComboBoxInfo(cb, &cbi) && cbi.hwndList) {
         SetWindowTheme(cbi.hwndList, L"DarkMode_Explorer", nullptr);
     }
+}
+
+std::wstring GetComboItemText(HWND cb, int index) {
+    if (index < 0) return {};
+    const LRESULT len = SendMessageW(cb, CB_GETLBTEXTLEN, static_cast<WPARAM>(index), 0);
+    if (len <= 0 || len == CB_ERR) return {};
+    std::wstring text(static_cast<size_t>(len), L'\0');
+    SendMessageW(cb, CB_GETLBTEXT, static_cast<WPARAM>(index), reinterpret_cast<LPARAM>(text.data()));
+    return text;
+}
+
+void PaintModernComboBox(AppState& app, HWND cb, HDC hdc) {
+    RECT rc{};
+    GetClientRect(cb, &rc);
+    const int w = rc.right - rc.left;
+    const int h = rc.bottom - rc.top;
+    if (w <= 0 || h <= 0) return;
+
+    auto S = [dpi = app.dpi](int v) { return Scale(v, dpi); };
+
+    const bool disabled = !IsWindowEnabled(cb);
+    const bool focused = (GetFocus() == cb) && !disabled;
+    const bool dropped = (SendMessageW(cb, CB_GETDROPPEDSTATE, 0, 0) != FALSE) && !disabled;
+    const bool hovered = app.comboStates[cb].hovered && !disabled;
+
+    HDC memDC = CreateCompatibleDC(hdc);
+    HBITMAP memBmp = CreateCompatibleBitmap(hdc, w, h);
+    HGDIOBJ oldBmp = SelectObject(memDC, memBmp);
+
+    const RECT localRc{ 0, 0, w, h };
+    FillRect(memDC, &localRc, app.brushCardBg);
+
+    Gdiplus::Graphics g(memDC);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+
+    COLORREF fillCol = kColInputBg;
+    COLORREF borderCol = kColInputBorder;
+    float borderW = 1.0f;
+
+    if (disabled) {
+        fillCol = kColInputDisabled;
+        borderCol = RGB(38, 43, 53);
+    } else if (dropped || focused) {
+        fillCol = dropped ? kColInputHover : kColInputBg;
+        borderCol = kColInputFocus;
+        borderW = 1.25f;
+    } else if (hovered) {
+        fillCol = kColInputHover;
+        borderCol = RGB(66, 75, 92);
+    }
+
+    const float radius = static_cast<float>(S(8));
+    FillAndStrokeRoundRect(g, localRc, radius, ToGdip(fillCol), ToGdip(borderCol), borderW);
+
+    // Seçili metin
+    const int curSel = static_cast<int>(SendMessageW(cb, CB_GETCURSEL, 0, 0));
+    const std::wstring text = GetComboItemText(cb, curSel);
+    if (!text.empty()) {
+        SetBkMode(memDC, TRANSPARENT);
+        SetTextColor(memDC, disabled ? kColTextMuted : kColTextPrimary);
+        HGDIOBJ oldFont = SelectObject(memDC, app.fontRegular);
+        RECT textRc{ S(10), 0, std::max(S(12), w - S(26)), h };
+        DrawTextW(memDC, text.c_str(), -1, &textRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        SelectObject(memDC, oldFont);
+    }
+
+    // Sağ tarafta keskin ve sade aşağı/yukarı ok (chevron)
+    const float cx = static_cast<float>(w - S(14));
+    const float cy = static_cast<float>(h) * 0.5f;
+    const float aw = static_cast<float>(S(4));
+    const float ah = static_cast<float>(S(2)) + 0.3f;
+
+    COLORREF arrowCol = disabled ? RGB(84, 92, 108)
+        : (dropped || focused ? kColInputFocus : (hovered ? kColTextPrimary : kColTextSecondary));
+    Gdiplus::Pen arrowPen(ToGdip(arrowCol), 1.6f);
+    arrowPen.SetStartCap(Gdiplus::LineCapRound);
+    arrowPen.SetEndCap(Gdiplus::LineCapRound);
+    arrowPen.SetLineJoin(Gdiplus::LineJoinRound);
+
+    Gdiplus::PointF pts[3];
+    if (dropped) {
+        pts[0] = { cx - aw, cy + ah * 0.7f };
+        pts[1] = { cx,      cy - ah * 0.9f };
+        pts[2] = { cx + aw, cy + ah * 0.7f };
+    } else {
+        pts[0] = { cx - aw, cy - ah * 0.7f };
+        pts[1] = { cx,      cy + ah * 0.9f };
+        pts[2] = { cx + aw, cy - ah * 0.7f };
+    }
+    g.DrawLines(&arrowPen, pts, 3);
+
+    BitBlt(hdc, 0, 0, w, h, memDC, 0, 0, SRCCOPY);
+    SelectObject(memDC, oldBmp);
+    DeleteObject(memBmp);
+    DeleteDC(memDC);
+}
+
+void DrawModernComboItem(AppState& app, const DRAWITEMSTRUCT* dis) {
+    if (!dis) return;
+    if ((dis->itemState & ODS_COMBOBOXEDIT) != 0) {
+        InvalidateRect(dis->hwndItem, nullptr, FALSE);
+        return;
+    }
+
+    const RECT rc = dis->rcItem;
+    const int w = rc.right - rc.left;
+    const int h = rc.bottom - rc.top;
+    if (w <= 0 || h <= 0) return;
+
+    auto S = [dpi = app.dpi](int v) { return Scale(v, dpi); };
+
+    HDC memDC = CreateCompatibleDC(dis->hDC);
+    HBITMAP memBmp = CreateCompatibleBitmap(dis->hDC, w, h);
+    HGDIOBJ oldBmp = SelectObject(memDC, memBmp);
+
+    const RECT localRc{ 0, 0, w, h };
+    FillRect(memDC, &localRc, app.brushInputBg);
+
+    const bool selected = (dis->itemState & ODS_SELECTED) != 0;
+    if (selected) {
+        Gdiplus::Graphics g(memDC);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        RECT pillRc{ S(3), S(1), std::max(S(4), w - S(3)), std::max(S(2), h - S(1)) };
+        FillAndStrokeRoundRect(g, pillRc, static_cast<float>(S(5)),
+            ToGdip(kColListSelect), Gdiplus::Color(0, 0, 0, 0), 0.0f);
+    }
+
+    if (dis->itemID != static_cast<UINT>(-1)) {
+        const std::wstring text = GetComboItemText(dis->hwndItem, static_cast<int>(dis->itemID));
+        if (!text.empty()) {
+            SetBkMode(memDC, TRANSPARENT);
+            SetTextColor(memDC, selected ? RGB(255, 255, 255) : kColTextPrimary);
+            HGDIOBJ oldFont = SelectObject(memDC, app.fontRegular);
+            RECT textRc{ S(10), 0, std::max(S(12), w - S(8)), h };
+            DrawTextW(memDC, text.c_str(), -1, &textRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            SelectObject(memDC, oldFont);
+        }
+    }
+
+    BitBlt(dis->hDC, rc.left, rc.top, w, h, memDC, 0, 0, SRCCOPY);
+    SelectObject(memDC, oldBmp);
+    DeleteObject(memBmp);
+    DeleteDC(memDC);
+}
+
+LRESULT CALLBACK ModernComboSubclassProc(
+    HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+    UINT_PTR /*uIdSubclass*/, DWORD_PTR dwRefData)
+{
+    auto* app = reinterpret_cast<AppState*>(dwRefData);
+    if (app) {
+        switch (msg) {
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_NCPAINT:
+            return 0;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            HDC hdc = BeginPaint(hwnd, &ps);
+            PaintModernComboBox(*app, hwnd, hdc);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        case WM_MOUSEMOVE: {
+            auto& st = app->comboStates[hwnd];
+            if (!st.tracking) {
+                TRACKMOUSEEVENT tme{};
+                tme.cbSize = sizeof(tme);
+                tme.dwFlags = TME_LEAVE;
+                tme.hwndTrack = hwnd;
+                TrackMouseEvent(&tme);
+                st.tracking = true;
+            }
+            if (!st.hovered) {
+                st.hovered = true;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            break;
+        }
+        case WM_MOUSELEAVE: {
+            auto& st = app->comboStates[hwnd];
+            st.tracking = false;
+            if (st.hovered) {
+                st.hovered = false;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            break;
+        }
+        case WM_SETFOCUS:
+        case WM_KILLFOCUS:
+        case WM_ENABLE: {
+            LRESULT lr = DefSubclassProc(hwnd, msg, wParam, lParam);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return lr;
+        }
+        case WM_NCDESTROY:
+            RemoveWindowSubclass(hwnd, ModernComboSubclassProc, 2);
+            break;
+        }
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
 LRESULT CALLBACK OwnerDrawBtnSubclassProc(
@@ -681,6 +903,7 @@ void UpdateUiState(AppState& app) {
     EnableWindow(app.cbRes, settingsEnabled);
     EnableWindow(app.cbFps, settingsEnabled);
     EnableWindow(app.cbBitrate, settingsEnabled);
+    EnableWindow(app.cbEncoder, settingsEnabled);
     EnableWindow(app.cbLoopback, settingsEnabled);
     EnableWindow(app.cbMic, settingsEnabled);
     EnableWindow(app.btnBrowse, settingsEnabled);
@@ -844,6 +1067,7 @@ void ToggleRecording(AppState& app) {
         ? kFpsOptions[fpsIdx] : 60;
     cfg.bitrateKbps = (brIdx >= 0 && static_cast<size_t>(brIdx) < std::size(kBitrateKbpsOptions))
         ? kBitrateKbpsOptions[brIdx] : 12000;
+    cfg.encoderMode = GetSelectedEncoderMode(app);
     cfg.loopbackDeviceId = GetSelectedLoopbackId(app);
     cfg.micDeviceId = GetSelectedMicId(app);
     cfg.loopbackGain = GetSelectedSysGain(app);
@@ -1212,7 +1436,7 @@ void PaintMainWindow(AppState& app) {
         SelectObject(memDC, app.fontSmall);
         SetTextColor(memDC, kColTextMuted);
         RECT rcSub{ S(104), S(15), S(338), S(38) };
-        DrawTextW(memDC, KAPTIV_VERSION_TAG L" · Windows 10 Ekran Kaydedici", -1, &rcSub, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(memDC, KAPTIV_VERSION_TAG L" · Windows Ekran Kaydedici", -1, &rcSub, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
         SelectObject(memDC, oldFont);
     }
@@ -1223,7 +1447,7 @@ void PaintMainWindow(AppState& app) {
     if (app.activeTab == ActiveTab::Record) {
         FillAndStrokeRoundRect(g, app.rcCardVideo, cardRadius, ToGdip(kColCardBg), ToGdip(kColCardBorder), 1.0f);
         FillAndStrokeRoundRect(g, app.rcCardAudio, cardRadius, ToGdip(kColCardBg), ToGdip(kColCardBorder), 1.0f);
-        FillAndStrokeRoundRect(g, app.rcFolderBox, static_cast<float>(S(5)),
+        FillAndStrokeRoundRect(g, app.rcFolderBox, static_cast<float>(S(8)),
             ToGdip(kColInputBg), ToGdip(kColInputBorder), 1.0f);
 
         SetBkMode(memDC, TRANSPARENT);
@@ -1461,6 +1685,16 @@ void CreateControls(AppState& app) {
         return btn;
     };
 
+    auto makeModernCombo = [&](int x, int y, int w, int dropH, int id, bool vscroll = false) -> HWND {
+        const DWORD st = CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_TABSTOP | (vscroll ? WS_VSCROLL : 0);
+        HWND cb = makeCtrl(L"COMBOBOX", L"", st, x, y, w, dropH, id, app.fontRegular);
+        SendMessageW(cb, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), S(20));
+        SendMessageW(cb, CB_SETITEMHEIGHT, 0, S(24));
+        ApplyDarkComboTheme(cb);
+        SetWindowSubclass(cb, ModernComboSubclassProc, 2, reinterpret_cast<DWORD_PTR>(&app));
+        return cb;
+    };
+
     auto addRec = [&](HWND h) -> HWND { app.recordControls.push_back(h); return h; };
     auto addUpd = [&](HWND h) -> HWND { app.updateControls.push_back(h); return h; };
 
@@ -1469,12 +1703,12 @@ void CreateControls(AppState& app) {
     app.btnTabUpdates = makeModernBtn(L"Güncellemeler", 426, 12, 122, 26, IDC_TAB_UPDATES);
 
     // Kart geometrileri
-    app.rcCardVideo    = { S(16), S(50),  S(548), S(190) };
-    app.rcCardAudio    = { S(16), S(202), S(548), S(384) };
-    app.rcCardUpdate   = { S(16), S(50),  S(548), S(330) };
-    app.rcNotesBox     = { S(30), S(148), S(534), S(270) };
-    app.rcCardShortcut = { S(16), S(342), S(548), S(430) };
-    app.rcStatusCard   = { S(16), S(442), S(548), S(494) };
+    app.rcCardVideo    = { S(16), S(50),  S(548), S(226) };
+    app.rcCardAudio    = { S(16), S(238), S(548), S(420) };
+    app.rcCardUpdate   = { S(16), S(50),  S(548), S(356) };
+    app.rcNotesBox     = { S(30), S(148), S(534), S(296) };
+    app.rcCardShortcut = { S(16), S(368), S(548), S(464) };
+    app.rcStatusCard   = { S(16), S(478), S(548), S(530) };
 
     constexpr int labelX = 30;
     constexpr int labelW = 128;
@@ -1483,42 +1717,46 @@ void CreateControls(AppState& app) {
 
     // ==================== KAYIT SEKMESİ ====================
     int y = 84;
-    addRec(makeCtrl(L"STATIC", L"Görüntü Kaynağı:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0));
-    app.cbSource = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ctrlX, y, 284, 240, IDC_COMBO_SOURCE));
-    app.btnRefresh = addRec(makeModernBtn(L"Yenile", ctrlX + 292, y, 78, 24, IDC_BTN_REFRESH));
+    addRec(makeCtrl(L"STATIC", L"Görüntü Kaynağı:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 26, 0));
+    app.cbSource = addRec(makeModernCombo(ctrlX, y, 284, 240, IDC_COMBO_SOURCE, true));
+    app.btnRefresh = addRec(makeModernBtn(L"Yenile", ctrlX + 292, y, 78, 26, IDC_BTN_REFRESH));
 
     y += 34;
-    addRec(makeCtrl(L"STATIC", L"Çözünürlük:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0));
-    app.cbRes = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX, y, 184, 160, IDC_COMBO_RES));
-    addRec(makeCtrl(L"STATIC", L"FPS:", SS_RIGHT | SS_CENTERIMAGE, ctrlX + 192, y, 34, 24, 0));
-    app.cbFps = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX + 232, y, 138, 140, IDC_COMBO_FPS));
+    addRec(makeCtrl(L"STATIC", L"Çözünürlük:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 26, 0));
+    app.cbRes = addRec(makeModernCombo(ctrlX, y, 184, 160, IDC_COMBO_RES));
+    addRec(makeCtrl(L"STATIC", L"FPS:", SS_RIGHT | SS_CENTERIMAGE, ctrlX + 192, y, 34, 26, 0));
+    app.cbFps = addRec(makeModernCombo(ctrlX + 232, y, 138, 140, IDC_COMBO_FPS));
 
     y += 34;
-    addRec(makeCtrl(L"STATIC", L"Bitrate (H.264):", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0));
-    app.cbBitrate = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX, y, fullW, 160, IDC_COMBO_BITRATE));
+    addRec(makeCtrl(L"STATIC", L"Bitrate (H.264):", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 26, 0));
+    app.cbBitrate = addRec(makeModernCombo(ctrlX, y, fullW, 160, IDC_COMBO_BITRATE));
 
-    y = 236;
-    addRec(makeCtrl(L"STATIC", L"Sistem Sesi:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0));
-    app.cbLoopback = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ctrlX, y, 274, 200, IDC_COMBO_LOOPBACK));
-    app.cbSysGain = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX + 280, y, 90, 180, IDC_COMBO_SYS_GAIN));
-    app.vuLoopback = addRec(makeCtrl(L"STATIC", L"", SS_OWNERDRAW, ctrlX, y + 30, fullW, 10, IDC_VU_LOOPBACK));
+    y += 34;
+    addRec(makeCtrl(L"STATIC", L"Kodlayıcı:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 26, 0));
+    app.cbEncoder = addRec(makeModernCombo(ctrlX, y, fullW, 120, IDC_COMBO_ENCODER));
 
-    y = 288;
-    addRec(makeCtrl(L"STATIC", L"Mikrofon:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0));
-    app.cbMic = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, ctrlX, y, 274, 200, IDC_COMBO_MIC));
-    app.cbMicGain = addRec(makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ctrlX + 280, y, 90, 180, IDC_COMBO_MIC_GAIN));
-    app.vuMic = addRec(makeCtrl(L"STATIC", L"", SS_OWNERDRAW, ctrlX, y + 30, fullW, 10, IDC_VU_MIC));
+    y = 272;
+    addRec(makeCtrl(L"STATIC", L"Sistem Sesi:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 26, 0));
+    app.cbLoopback = addRec(makeModernCombo(ctrlX, y, 274, 200, IDC_COMBO_LOOPBACK, true));
+    app.cbSysGain = addRec(makeModernCombo(ctrlX + 280, y, 90, 180, IDC_COMBO_SYS_GAIN));
+    app.vuLoopback = addRec(makeCtrl(L"STATIC", L"", SS_OWNERDRAW, ctrlX, y + 32, fullW, 10, IDC_VU_LOOPBACK));
 
-    y = 344;
-    addRec(makeCtrl(L"STATIC", L"Kayıt Klasörü:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 24, 0));
-    app.rcFolderBox = { S(ctrlX), S(y), S(ctrlX + 204), S(y + 24) };
+    y = 324;
+    addRec(makeCtrl(L"STATIC", L"Mikrofon:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 26, 0));
+    app.cbMic = addRec(makeModernCombo(ctrlX, y, 274, 200, IDC_COMBO_MIC, true));
+    app.cbMicGain = addRec(makeModernCombo(ctrlX + 280, y, 90, 180, IDC_COMBO_MIC_GAIN));
+    app.vuMic = addRec(makeCtrl(L"STATIC", L"", SS_OWNERDRAW, ctrlX, y + 32, fullW, 10, IDC_VU_MIC));
+
+    y = 380;
+    addRec(makeCtrl(L"STATIC", L"Kayıt Klasörü:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 26, 0));
+    app.rcFolderBox = { S(ctrlX), S(y), S(ctrlX + 204), S(y + 26) };
     app.editFolder = addRec(makeCtrl(L"EDIT", app.outputFolder.c_str(),
-        ES_READONLY | ES_AUTOHSCROLL, ctrlX + 4, y + 4, 196, 17, IDC_EDIT_FOLDER));
-    SendMessageW(app.editFolder, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(S(4), S(4)));
-    app.btnBrowse = addRec(makeModernBtn(L"Gözat...", ctrlX + 210, y, 76, 24, IDC_BTN_BROWSE));
-    app.btnOpenFolder = addRec(makeModernBtn(L"Kayıtlar", ctrlX + 292, y, 78, 24, IDC_BTN_OPEN_FOLDER));
+        ES_READONLY | ES_AUTOHSCROLL, ctrlX + 6, y + 5, 192, 17, IDC_EDIT_FOLDER));
+    SendMessageW(app.editFolder, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(S(2), S(2)));
+    app.btnBrowse = addRec(makeModernBtn(L"Gözat...", ctrlX + 210, y, 76, 26, IDC_BTN_BROWSE));
+    app.btnOpenFolder = addRec(makeModernBtn(L"Kayıtlar", ctrlX + 292, y, 78, 26, IDC_BTN_OPEN_FOLDER));
 
-    y = 396;
+    y = 432;
     app.btnStartStop = addRec(makeModernBtn(L"Başlat (Ctrl+Shift+R)", 16, y, 184, 36, IDC_BTN_START_STOP));
     app.btnPause = addRec(makeModernBtn(L"Duraklat", 206, y, 88, 36, IDC_BTN_PAUSE));
     app.btnScreenshot = addRec(makeModernBtn(L"Ekran Görüntüsü (PNG)", 300, y, 168, 36, IDC_BTN_SCREENSHOT));
@@ -1527,28 +1765,21 @@ void CreateControls(AppState& app) {
     // ==================== GÜNCELLEMELER SEKMESİ ====================
     const wchar_t* defaultNotes =
         L"Kaptiv " KAPTIV_VERSION_TAG L" kurulu.\r\n"
-        L"- Kalıcı ayarlar (kaptiv.ini — klasör, ses, kazanç, FPS, bitrate, konum)\r\n"
-        L"- Tek tıkla kayıpsız PNG ekran görüntüsü + pano kopyalama (Ctrl+Shift+S)\r\n"
-        L"- Başlat Menüsü otomatik kısayolu (Kaptiv.lnk) ve WinHTTP güncelleyici\r\n\r\n"
+        L"- Tek tüketicili yazıcı kuyruğu & monotonik QPC PTS (kare donması giderildi)\r\n"
+        L"- Otomatik (NVENC) / Yazılım (Microsoft H.264) kodlayıcı seçimi\r\n"
+        L"- Yuvarlatılmış modern koyu açılır menüler ve kalıcı ayarlar (kaptiv.ini)\r\n"
+        L"- Tek tıkla kayıpsız PNG ekran görüntüsü (Ctrl+Shift+S) & WinHTTP güncelleyici\r\n\r\n"
         L"Yeni sürümleri denetlemek için \"Güncellemeleri Kontrol Et\" butonuna tıklayın.";
     app.editReleaseNotes = addUpd(makeCtrl(
         L"EDIT", defaultNotes,
         ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL,
-        36, 154, 492, 110, IDC_EDIT_RELEASE_NOTES, app.fontSmall));
+        36, 154, 492, 136, IDC_EDIT_RELEASE_NOTES, app.fontSmall));
     SendMessageW(app.editReleaseNotes, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(S(4), S(4)));
 
-    app.btnCheckUpdate = addUpd(makeModernBtn(L"Güncellemeleri Kontrol Et", 30, 282, 246, 34, IDC_BTN_CHECK_UPDATE));
-    app.btnInstallUpdate = addUpd(makeModernBtn(L"Şimdi Güncelle", 288, 282, 246, 34, IDC_BTN_INSTALL_UPDATE));
-    app.btnAddStartMenu = addUpd(makeModernBtn(L"Başlat Menüsüne Ekle", 374, 378, 160, 34, IDC_BTN_ADD_STARTMENU));
+    app.btnCheckUpdate = addUpd(makeModernBtn(L"Güncellemeleri Kontrol Et", 30, 308, 246, 34, IDC_BTN_CHECK_UPDATE));
+    app.btnInstallUpdate = addUpd(makeModernBtn(L"Şimdi Güncelle", 288, 308, 246, 34, IDC_BTN_INSTALL_UPDATE));
+    app.btnAddStartMenu = addUpd(makeModernBtn(L"Başlat Menüsüne Ekle", 374, 408, 160, 34, IDC_BTN_ADD_STARTMENU));
 
-    ApplyDarkComboTheme(app.cbSource);
-    ApplyDarkComboTheme(app.cbRes);
-    ApplyDarkComboTheme(app.cbFps);
-    ApplyDarkComboTheme(app.cbBitrate);
-    ApplyDarkComboTheme(app.cbLoopback);
-    ApplyDarkComboTheme(app.cbSysGain);
-    ApplyDarkComboTheme(app.cbMic);
-    ApplyDarkComboTheme(app.cbMicGain);
     SetWindowTheme(app.editFolder, L"DarkMode_Explorer", nullptr);
     SetWindowTheme(app.editReleaseNotes, L"DarkMode_Explorer", nullptr);
 
@@ -1570,6 +1801,11 @@ void CreateControls(AppState& app) {
         SendMessageW(app.cbBitrate, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(b));
     }
     SendMessageW(app.cbBitrate, CB_SETCURSEL, 0, 0);
+
+    for (const wchar_t* encLabel : kEncoderOptions) {
+        SendMessageW(app.cbEncoder, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(encLabel));
+    }
+    SendMessageW(app.cbEncoder, CB_SETCURSEL, 0, 0);
 
     for (const auto& g : kSysGainOptions) {
         SendMessageW(app.cbSysGain, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(g.label));
@@ -1670,9 +1906,23 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         }
         break;
 
+    case WM_MEASUREITEM:
+        if (app && lParam != 0) {
+            auto* mis = reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
+            if (mis->CtlType == ODT_COMBOBOX) {
+                mis->itemHeight = static_cast<UINT>(Scale(24, app->dpi));
+                return TRUE;
+            }
+        }
+        break;
+
     case WM_DRAWITEM:
-        if (app && wParam != 0) {
+        if (app && lParam != 0) {
             const auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+            if (dis->CtlType == ODT_COMBOBOX) {
+                DrawModernComboItem(*app, dis);
+                return TRUE;
+            }
             if (dis->CtlID == IDC_VU_LOOPBACK) {
                 DrawVuMeter(*app, dis, app->vuSysState, GetSelectedLoopbackId(*app) != kAudioDisabledId);
                 return TRUE;
@@ -1898,7 +2148,16 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 
     case WM_COMMAND:
         if (!app) break;
+        if (HIWORD(wParam) == CBN_DROPDOWN || HIWORD(wParam) == CBN_CLOSEUP) {
+            if (lParam) {
+                InvalidateRect(reinterpret_cast<HWND>(lParam), nullptr, FALSE);
+            }
+            return 0;
+        }
         if (HIWORD(wParam) == CBN_SELCHANGE) {
+            if (lParam) {
+                InvalidateRect(reinterpret_cast<HWND>(lParam), nullptr, FALSE);
+            }
             const int id = LOWORD(wParam);
             if (id == IDC_COMBO_SYS_GAIN || id == IDC_COMBO_MIC_GAIN) {
                 ApplyLiveAudioGains(*app);
@@ -1912,6 +2171,14 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 InvalidateRect(app->vuMic, nullptr, FALSE);
                 RestartAudioPreview(*app);
                 PersistCurrentSettings(*app);
+                return 0;
+            }
+            if (id == IDC_COMBO_ENCODER) {
+                if (app->recorder) {
+                    app->recorder->SetPreferredEncoderMode(GetSelectedEncoderMode(*app));
+                }
+                PersistCurrentSettings(*app);
+                InvalidateRect(hwnd, &app->rcStatusCard, FALSE);
                 return 0;
             }
             if (id == IDC_COMBO_SOURCE || id == IDC_COMBO_RES || id == IDC_COMBO_FPS || id == IDC_COMBO_BITRATE) {

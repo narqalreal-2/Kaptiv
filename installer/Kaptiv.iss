@@ -1,7 +1,7 @@
-; Kaptiv v1.0.5 - Windows 10 (64-bit) Inno Setup Kurulum Betiği
+; Kaptiv v1.0.6 - Windows (64-bit) Inno Setup Kurulum Betiği
 
 #define MyAppName "Kaptiv"
-#define MyAppVersion "1.0.5"
+#define MyAppVersion "1.0.6"
 #define MyAppPublisher "Kaptiv"
 #define MyAppExeName "kaptiv.exe"
 

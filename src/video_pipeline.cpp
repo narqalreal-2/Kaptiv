@@ -194,7 +194,7 @@ void VideoPipeline::Start() {
     }
 }
 
-void VideoPipeline::Stop() {
+void VideoPipeline::StopCapture() {
     active_.store(false, std::memory_order_release);
 
     try {
@@ -232,6 +232,10 @@ void VideoPipeline::Stop() {
 
     captureItem_ = nullptr;
     winrtDevice_ = nullptr;
+}
+
+void VideoPipeline::Stop() {
+    StopCapture();
 
     if (d3dContext_) {
         d3dContext_->ClearState();

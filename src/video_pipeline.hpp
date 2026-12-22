@@ -46,14 +46,16 @@ public:
 
     void Start();
     void RequestStop() noexcept { active_.store(false, std::memory_order_release); }
+    void StopCapture();
     void Stop();
 
     ID3D11Device* GetD3DDevice() const noexcept { return d3dDevice_.Get(); }
+    ID3D11DeviceContext* GetD3DContext() const noexcept { return d3dContext_.Get(); }
     uint32_t OutputWidth() const noexcept { return outWidth_; }
     uint32_t OutputHeight() const noexcept { return outHeight_; }
 
 private:
-    static constexpr size_t kPoolSize = 16;
+    static constexpr size_t kPoolSize = 24;
 
     struct OutputSlot {
         Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;

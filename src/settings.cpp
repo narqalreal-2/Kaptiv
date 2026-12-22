@@ -101,6 +101,7 @@ AppSettings LoadSettings(const std::wstring& defaultOutputFolder) {
     s.resolutionIndex = static_cast<int>(GetPrivateProfileIntW(kSecVideo, L"ResolutionIndex", 0, iniPath.c_str()));
     s.fpsIndex = static_cast<int>(GetPrivateProfileIntW(kSecVideo, L"FpsIndex", 0, iniPath.c_str()));
     s.bitrateIndex = static_cast<int>(GetPrivateProfileIntW(kSecVideo, L"BitrateIndex", 0, iniPath.c_str()));
+    s.encoderIndex = static_cast<int>(GetPrivateProfileIntW(kSecVideo, L"EncoderIndex", 0, iniPath.c_str()));
 
     s.loopbackDeviceId = ReadIniString(kSecAudio, L"LoopbackDeviceId", L"", iniPath);
     s.micDeviceId = ReadIniString(kSecAudio, L"MicDeviceId", kAudioDisabledId, iniPath);
@@ -127,6 +128,7 @@ bool SaveSettings(const AppSettings& s) {
     WriteIniInt(kSecVideo, L"ResolutionIndex", s.resolutionIndex, iniPath);
     WriteIniInt(kSecVideo, L"FpsIndex", s.fpsIndex, iniPath);
     WriteIniInt(kSecVideo, L"BitrateIndex", s.bitrateIndex, iniPath);
+    WriteIniInt(kSecVideo, L"EncoderIndex", s.encoderIndex, iniPath);
 
     WritePrivateProfileStringW(kSecAudio, L"LoopbackDeviceId", s.loopbackDeviceId.c_str(), iniPath.c_str());
     WritePrivateProfileStringW(kSecAudio, L"MicDeviceId", s.micDeviceId.c_str(), iniPath.c_str());

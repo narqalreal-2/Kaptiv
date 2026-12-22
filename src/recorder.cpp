@@ -7,7 +7,9 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <memory>
 #include <thread>
 
@@ -16,21 +18,56 @@ using Microsoft::WRL::ComPtr;
 namespace kaptiv {
 
 struct Recorder::ActiveSession {
+    struct QueuedSample {
+        bool isVideo = false;
+        DWORD streamIndex = 0;
+        ComPtr<IMFSample> sample;
+        ComPtr<ID3D11Texture2D> gpuRef;
+    };
+
+    static constexpr size_t kMaxVideoQueue = 14;
+    static constexpr size_t kMaxAudioQueue = 128;
+
     std::atomic<bool> stopRequested{ false };
     VideoPipeline video;
     AudioPipeline audio;
 
-    std::mutex writerMutex;
+    EncoderMode encoderMode = EncoderMode::Auto;
+    uint32_t outWidth = 0;
+    uint32_t outHeight = 0;
+
     ComPtr<IMFDXGIDeviceManager> dxgiManager;
     ComPtr<IMFSinkWriter> sinkWriter;
+    ComPtr<ID3D11Texture2D> swStagingTex;
     DWORD videoStreamIndex = 0;
     DWORD audioStreamIndex = 0;
     bool hasAudioStream = false;
+
+    // Tek tüketicili yazıcı kuyruğu (mikrosaniyelik kilit: sadece push/pop)
+    std::mutex queueMutex;
+    std::condition_variable queueCv;
+    std::deque<QueuedSample> queue;
+    size_t queuedVideoCount = 0;
+    size_t queuedAudioCount = 0;
+    bool queueClosed = false;
+    std::thread writerThread;
+
+    // Video monotonik QPC PTS takibi
+    std::mutex videoPtsMutex;
+    bool hasLastVideoPts = false;
+    int64_t lastVideoPtsHns = 0;
+
+    // Yazılım kodlayıcı CPU staging kilidi
+    std::mutex swStagingMutex;
+
+    std::atomic<uint64_t> encodedVideoFrames{ 0 };
+    std::atomic<uint64_t> droppedVideoFrames{ 0 };
 };
 
 namespace {
 
-constexpr DWORD kStopFinalizeTimeoutMs = 2500;
+constexpr DWORD kStopFinalizeTimeoutMs = 3000;
+constexpr wchar_t kSoftwareEncoderDisplayName[] = L"Microsoft H.264 (Yazılım)";
 
 std::wstring GetDebugLogPath() {
     PWSTR appData = nullptr;
@@ -107,6 +144,44 @@ struct TeardownSignal {
     }
 };
 
+void WriterThreadProc(std::shared_ptr<Recorder::ActiveSession> session) {
+    const HRESULT comHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+    while (session) {
+        Recorder::ActiveSession::QueuedSample item{};
+        {
+            std::unique_lock<std::mutex> lock(session->queueMutex);
+            session->queueCv.wait(lock, [&session]() {
+                return !session->queue.empty() || session->queueClosed;
+            });
+
+            if (session->queue.empty() && session->queueClosed) {
+                break;
+            }
+
+            item = std::move(session->queue.front());
+            session->queue.pop_front();
+            if (item.isVideo) {
+                if (session->queuedVideoCount > 0) --session->queuedVideoCount;
+            } else {
+                if (session->queuedAudioCount > 0) --session->queuedAudioCount;
+            }
+        }
+
+        if (session->sinkWriter && item.sample) {
+            const HRESULT hr = session->sinkWriter->WriteSample(item.streamIndex, item.sample.Get());
+            if (item.isVideo && SUCCEEDED(hr)) {
+                session->encodedVideoFrames.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+        // item.sample ve item.gpuRef burada serbest bırakılır (kilit dışında)
+    }
+
+    if (SUCCEEDED(comHr)) {
+        CoUninitialize();
+    }
+}
+
 void RunSessionTeardownDetached(
     std::shared_ptr<Recorder::ActiveSession> session,
     bool finalizeSink,
@@ -116,15 +191,28 @@ void RunSessionTeardownDetached(
         const HRESULT comHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         try {
             if (session) {
-                LogStopStep(L"VideoStop:Start");
-                session->video.Stop();
-                LogStopStep(L"VideoStop:Done");
+                // 1. Yakalama kaynaklarını durdur (D3D11 cihazı kuyruk boşalana kadar canlı kalır)
+                LogStopStep(L"VideoStopCapture:Start");
+                session->video.StopCapture();
+                LogStopStep(L"VideoStopCapture:Done");
 
                 LogStopStep(L"AudioStop:Start");
                 session->audio.Stop();
                 LogStopStep(L"AudioStop:Done");
 
-                std::lock_guard<std::mutex> lock(session->writerMutex);
+                // 2. Writer Thread kuyruktaki tüm kalan video/ses örneklerini bitirsin (drain)
+                LogStopStep(L"WriterDrain:Start");
+                {
+                    std::lock_guard<std::mutex> lock(session->queueMutex);
+                    session->queueClosed = true;
+                }
+                session->queueCv.notify_all();
+                if (session->writerThread.joinable()) {
+                    session->writerThread.join();
+                }
+                LogStopStep(L"WriterDrain:Done");
+
+                // 3. Tek yazıcı kapandığı için SinkWriter üzerinde yarış koşulu olmadan Flush + Finalize
                 if (session->sinkWriter) {
                     if (finalizeSink) {
                         LogStopStep(L"Flush:Start");
@@ -137,7 +225,13 @@ void RunSessionTeardownDetached(
                     }
                     session->sinkWriter.Reset();
                 }
+                session->swStagingTex.Reset();
                 session->dxgiManager.Reset();
+
+                // 4. D3D11 kaynaklarını güvenle serbest bırak
+                LogStopStep(L"VideoReleaseDevice:Start");
+                session->video.Stop();
+                LogStopStep(L"VideoReleaseDevice:Done");
             }
         } catch (...) {
             LogStopStep(L"Teardown:ExceptionCaught");
@@ -152,13 +246,81 @@ void RunSessionTeardownDetached(
     }).detach();
 }
 
+// Yazılım H.264 MFT (CPU bellek arabelleği) için GPU NV12 -> CPU NV12 kopyası
+HRESULT CreateSoftwareNv12Buffer(
+    const std::shared_ptr<Recorder::ActiveSession>& session,
+    ID3D11Texture2D* nv12Texture,
+    ComPtr<IMFMediaBuffer>& outBuffer)
+{
+    ID3D11Device* dev = session->video.GetD3DDevice();
+    ID3D11DeviceContext* ctx = session->video.GetD3DContext();
+    if (!dev || !ctx || !nv12Texture) return E_POINTER;
+
+    std::lock_guard<std::mutex> lock(session->swStagingMutex);
+
+    const uint32_t w = session->outWidth;
+    const uint32_t h = session->outHeight;
+    if (!session->swStagingTex) {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = w;
+        desc.Height = h;
+        desc.MipLevels = 1;
+        desc.ArraySize = 1;
+        desc.Format = DXGI_FORMAT_NV12;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        HRESULT hr = dev->CreateTexture2D(&desc, nullptr, &session->swStagingTex);
+        if (FAILED(hr)) return hr;
+    }
+
+    ctx->CopyResource(session->swStagingTex.Get(), nv12Texture);
+
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    HRESULT hr = ctx->Map(session->swStagingTex.Get(), 0, D3D11_MAP_READ, 0, &mapped);
+    if (FAILED(hr)) return hr;
+
+    const DWORD totalBytes = w * h * 3u / 2u;
+    ComPtr<IMFMediaBuffer> memBuf;
+    hr = MFCreateMemoryBuffer(totalBytes, &memBuf);
+    if (SUCCEEDED(hr)) {
+        BYTE* dst = nullptr;
+        hr = memBuf->Lock(&dst, nullptr, nullptr);
+        if (SUCCEEDED(hr)) {
+            const BYTE* srcBase = static_cast<const BYTE*>(mapped.pData);
+            // Y düzlemi (h satır)
+            for (uint32_t y = 0; y < h; ++y) {
+                std::memcpy(dst + static_cast<size_t>(y) * w,
+                            srcBase + static_cast<size_t>(y) * mapped.RowPitch,
+                            w);
+            }
+            // UV düzlemi (h / 2 satır)
+            BYTE* dstUv = dst + static_cast<size_t>(w) * h;
+            const BYTE* srcUv = srcBase + static_cast<size_t>(h) * mapped.RowPitch;
+            const uint32_t uvRows = h / 2u;
+            for (uint32_t y = 0; y < uvRows; ++y) {
+                std::memcpy(dstUv + static_cast<size_t>(y) * w,
+                            srcUv + static_cast<size_t>(y) * mapped.RowPitch,
+                            w);
+            }
+            memBuf->Unlock();
+            memBuf->SetCurrentLength(totalBytes);
+            outBuffer = std::move(memBuf);
+        }
+    }
+
+    ctx->Unmap(session->swStagingTex.Get(), 0);
+    return hr;
+}
+
 } // namespace
 
 Recorder::Recorder()
     : aliveToken_(std::make_shared<std::atomic<bool>>(true))
 {
     mfStarted_ = SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_FULL));
-    encoderName_ = DetectHardwareEncoderName();
+    hardwareEncoderName_ = DetectHardwareEncoderName();
+    encoderName_ = hardwareEncoderName_;
 }
 
 Recorder::~Recorder() {
@@ -169,6 +331,11 @@ Recorder::~Recorder() {
     if (mfStarted_) {
         MFShutdown();
     }
+}
+
+void Recorder::SetPreferredEncoderMode(EncoderMode mode) {
+    std::lock_guard<std::mutex> lock(encoderNameMutex_);
+    encoderName_ = (mode == EncoderMode::Software) ? kSoftwareEncoderDisplayName : hardwareEncoderName_;
 }
 
 std::wstring Recorder::DetectHardwareEncoderName() {
@@ -184,7 +351,7 @@ std::wstring Recorder::DetectHardwareEncoderName() {
         &activates,
         &count);
 
-    std::wstring name = L"Microsoft H.264 (Yazılım)";
+    std::wstring name = kSoftwareEncoderDisplayName;
     if (SUCCEEDED(hr) && count > 0) {
         LPWSTR friendly = nullptr;
         UINT32 len = 0;
@@ -218,21 +385,21 @@ HRESULT Recorder::Start(
     fps_ = std::max(1u, config.fps);
     bitrateKbps_ = config.bitrateKbps;
     frameDurationHns_ = 10'000'000LL / static_cast<int64_t>(fps_);
-    encodedVideoFrames_.store(0, std::memory_order_relaxed);
-    droppedVideoFrames_.store(0, std::memory_order_relaxed);
+    lastEncodedVideoFrames_.store(0, std::memory_order_relaxed);
+    lastDroppedVideoFrames_.store(0, std::memory_order_relaxed);
     stopRequested_.store(false, std::memory_order_release);
     stopping_.store(false, std::memory_order_release);
     lastStopTimedOut_.store(false, std::memory_order_release);
-    hasLastVideoPts_ = false;
-    lastVideoPtsHns_ = 0;
     hasAudioStream_ = false;
+    SetPreferredEncoderMode(config.encoderMode);
     {
         std::lock_guard<std::mutex> lock(warningMutex_);
         audioWarning_.clear();
     }
 
-    // Her kayıt için tamamen sıfırdan izole oturum (VideoPipeline + AudioPipeline + DXGI + SinkWriter)
+    // Her kayıt için tamamen sıfırdan izole oturum (VideoPipeline + AudioPipeline + WriterQueue + SinkWriter)
     auto session = std::make_shared<ActiveSession>();
+    session->encoderMode = config.encoderMode;
     std::weak_ptr<ActiveSession> weakSession = session;
 
     HRESULT hr = session->video.Initialize(
@@ -251,6 +418,9 @@ HRESULT Recorder::Start(
     if (FAILED(hr)) {
         return hr;
     }
+
+    session->outWidth = session->video.OutputWidth();
+    session->outHeight = session->video.OutputHeight();
 
     hr = session->audio.Initialize(
         config.loopbackDeviceId,
@@ -286,14 +456,17 @@ HRESULT Recorder::Start(
         session,
         config,
         outputFilePath_,
-        session->video.OutputWidth(),
-        session->video.OutputHeight(),
+        session->outWidth,
+        session->outHeight,
         outError);
     if (FAILED(hr)) {
         session->video.Stop();
         session->audio.Stop();
         return hr;
     }
+
+    // Tek tüketicili Writer Thread'i başlat
+    session->writerThread = std::thread(WriterThreadProc, session);
 
     {
         std::lock_guard<std::mutex> lock(sessionMutex_);
@@ -323,26 +496,34 @@ HRESULT Recorder::InitializeSinkWriter(
     uint32_t outH,
     std::wstring& outError)
 {
-    UINT resetToken = 0;
-    HRESULT hr = MFCreateDXGIDeviceManager(&resetToken, &session->dxgiManager);
-    if (FAILED(hr)) {
-        outError = FormatHrError(L"IMFDXGIDeviceManager oluşturulamadı", hr);
-        return hr;
-    }
-
-    hr = session->dxgiManager->ResetDevice(session->video.GetD3DDevice(), resetToken);
-    if (FAILED(hr)) {
-        outError = FormatHrError(L"D3D11 cihazı DXGI yöneticisine bağlanamadı", hr);
-        return hr;
-    }
+    const bool useHardware = (config.encoderMode == EncoderMode::Auto);
 
     ComPtr<IMFAttributes> attrs;
-    hr = MFCreateAttributes(&attrs, 6);
+    HRESULT hr = MFCreateAttributes(&attrs, 6);
     if (FAILED(hr)) return hr;
 
-    // Zero-copy GPU hattı + Donanım H.264 MFT + Çökme güvenli Fragmented MP4
-    attrs->SetUnknown(MF_SINK_WRITER_D3D_MANAGER, session->dxgiManager.Get());
-    attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+    if (useHardware) {
+        UINT resetToken = 0;
+        hr = MFCreateDXGIDeviceManager(&resetToken, &session->dxgiManager);
+        if (FAILED(hr)) {
+            outError = FormatHrError(L"IMFDXGIDeviceManager oluşturulamadı", hr);
+            return hr;
+        }
+
+        hr = session->dxgiManager->ResetDevice(session->video.GetD3DDevice(), resetToken);
+        if (FAILED(hr)) {
+            outError = FormatHrError(L"D3D11 cihazı DXGI yöneticisine bağlanamadı", hr);
+            return hr;
+        }
+
+        // Zero-copy GPU hattı + Donanım H.264 MFT
+        attrs->SetUnknown(MF_SINK_WRITER_D3D_MANAGER, session->dxgiManager.Get());
+        attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+    } else {
+        // Yazılım kodlayıcı (Microsoft H.264 Video Encoder MFT)
+        attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, FALSE);
+    }
+
     attrs->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, TRUE);
     attrs->SetGUID(MF_TRANSCODE_CONTAINERTYPE, MFTranscodeContainerType_FMPEG4);
 
@@ -373,7 +554,7 @@ HRESULT Recorder::InitializeSinkWriter(
         return hr;
     }
 
-    // 2. Video Giriş Akışı: Doğrudan GPU NV12 (BT.709)
+    // 2. Video Giriş Akışı: NV12 (BT.709)
     ComPtr<IMFMediaType> videoIn;
     hr = MFCreateMediaType(&videoIn);
     if (FAILED(hr)) return hr;
@@ -386,6 +567,9 @@ HRESULT Recorder::InitializeSinkWriter(
     MFSetAttributeRatio(videoIn.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
     videoIn->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
     videoIn->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
+    if (!useHardware) {
+        videoIn->SetUINT32(MF_MT_DEFAULT_STRIDE, outW);
+    }
 
     hr = session->sinkWriter->SetInputMediaType(session->videoStreamIndex, videoIn.Get(), nullptr);
     if (FAILED(hr)) {
@@ -481,6 +665,9 @@ void Recorder::Stop() {
     }
     if (!session) return;
 
+    lastEncodedVideoFrames_.store(session->encodedVideoFrames.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    lastDroppedVideoFrames_.store(session->droppedVideoFrames.load(std::memory_order_relaxed), std::memory_order_relaxed);
+
     LogStopStep(L"StopSync:Begin", true);
     session->stopRequested.store(true, std::memory_order_release);
     session->video.RequestStop();
@@ -493,12 +680,12 @@ void Recorder::Stop() {
     if (signal->doneEvent) {
         const DWORD w = WaitForSingleObject(signal->doneEvent, kStopFinalizeTimeoutMs);
         lastStopTimedOut_.store(w != WAIT_OBJECT_0, std::memory_order_release);
-        LogStopStep(w == WAIT_OBJECT_0 ? L"StopSync:Done" : L"StopSync:Timeout(2500ms)");
+        LogStopStep(w == WAIT_OBJECT_0 ? L"StopSync:Done" : L"StopSync:Timeout(3000ms)");
     }
 }
 
 void Recorder::StopAsync(std::function<void()> onCompleted) {
-    // 1. Önce atomik stopRequested_ bayrağını set et (kilit almadan anında tüm yazımları kes)
+    // 1. Önce atomik stopRequested_ bayrağını set et
     stopRequested_.store(true, std::memory_order_release);
     const bool wasRecording = recording_.exchange(false, std::memory_order_acq_rel);
     paused_.store(false, std::memory_order_release);
@@ -517,6 +704,9 @@ void Recorder::StopAsync(std::function<void()> onCompleted) {
         return;
     }
 
+    lastEncodedVideoFrames_.store(session->encodedVideoFrames.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    lastDroppedVideoFrames_.store(session->droppedVideoFrames.load(std::memory_order_relaxed), std::memory_order_relaxed);
+
     stopping_.store(true, std::memory_order_release);
     lastStopTimedOut_.store(false, std::memory_order_release);
 
@@ -527,14 +717,15 @@ void Recorder::StopAsync(std::function<void()> onCompleted) {
     session->video.RequestStop();
     session->audio.RequestStop();
 
-    // 3. VideoStop + AudioStop + Flush + Finalize tamamen detached worker'da çalışır;
-    //    2.5 sn içinde bitmezse arayüze derhal WM_APP_STOP_FINISHED bildirimi gönderilir
+    // 3. VideoStopCapture -> AudioStop -> WriterDrain -> Flush -> Finalize detached worker'da;
+    //    en fazla 3 sn içinde arayüze kesin olarak WM_APP_STOP_FINISHED bildirimi gönderilir
     auto signal = std::make_shared<TeardownSignal>();
     signal->doneEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    auto sessionForCounts = session;
     RunSessionTeardownDetached(std::move(session), true, signal);
 
     auto alive = aliveToken_;
-    std::thread([this, alive, signal, cb = std::move(onCompleted)]() {
+    std::thread([this, alive, signal, sessionForCounts, cb = std::move(onCompleted)]() {
         bool timedOut = false;
         if (signal && signal->doneEvent) {
             const DWORD w = WaitForSingleObject(signal->doneEvent, kStopFinalizeTimeoutMs);
@@ -542,12 +733,20 @@ void Recorder::StopAsync(std::function<void()> onCompleted) {
         }
 
         if (timedOut) {
-            LogStopStep(L"StopAsync:Timeout(2500ms) -> NotifyUI");
+            LogStopStep(L"StopAsync:Timeout(3000ms) -> NotifyUI");
         } else {
             LogStopStep(L"StopAsync:Completed -> NotifyUI");
         }
 
         if (alive && alive->load(std::memory_order_acquire)) {
+            if (sessionForCounts) {
+                lastEncodedVideoFrames_.store(
+                    sessionForCounts->encodedVideoFrames.load(std::memory_order_relaxed),
+                    std::memory_order_relaxed);
+                lastDroppedVideoFrames_.store(
+                    sessionForCounts->droppedVideoFrames.load(std::memory_order_relaxed),
+                    std::memory_order_relaxed);
+            }
             lastStopTimedOut_.store(timedOut, std::memory_order_release);
             stopping_.store(false, std::memory_order_release);
             if (cb) {
@@ -608,30 +807,42 @@ void Recorder::OnVideoFrame(
         return;
     }
 
+    // QPC tabanlı kesin monotonik PTS (100 ns birimi):
+    // pts = max(pts, lastPts + frameDuration / 2)
     int64_t ptsHns = ActiveTimeAtHns(captureTimeHns);
-
-    const int64_t minIntervalHns = (frameDurationHns_ * 85) / 100;
-    if (hasLastVideoPts_ && (ptsHns - lastVideoPtsHns_) < minIntervalHns) {
-        droppedVideoFrames_.fetch_add(1, std::memory_order_relaxed);
-        return;
+    {
+        std::lock_guard<std::mutex> ptsLock(session->videoPtsMutex);
+        if (session->hasLastVideoPts) {
+            // Yüksek Hz monitörde (ör. 144/240 Hz -> 60 FPS) gerçek zamandan ileri kaymayı engelle
+            if ((session->lastVideoPtsHns - ptsHns) > frameDurationHns_) {
+                session->droppedVideoFrames.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            const int64_t minNextPts = session->lastVideoPtsHns + std::max<int64_t>(1, frameDurationHns_ / 2);
+            ptsHns = std::max(ptsHns, minNextPts);
+        }
+        session->lastVideoPtsHns = ptsHns;
+        session->hasLastVideoPts = true;
     }
-    if (hasLastVideoPts_ && ptsHns <= lastVideoPtsHns_) {
-        ptsHns = lastVideoPtsHns_ + 1;
-    }
-    lastVideoPtsHns_ = ptsHns;
-    hasLastVideoPts_ = true;
 
     ComPtr<IMFMediaBuffer> buffer;
-    if (FAILED(MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), nv12Texture, 0, FALSE, &buffer))) {
-        return;
-    }
-
-    ComPtr<IMF2DBuffer> buf2D;
-    if (SUCCEEDED(buffer.As(&buf2D))) {
-        DWORD contiguousLen = 0;
-        if (SUCCEEDED(buf2D->GetContiguousLength(&contiguousLen))) {
-            buffer->SetCurrentLength(contiguousLen);
+    ComPtr<ID3D11Texture2D> gpuRef;
+    if (session->encoderMode == EncoderMode::Software) {
+        if (FAILED(CreateSoftwareNv12Buffer(session, nv12Texture, buffer)) || !buffer) {
+            return;
         }
+    } else {
+        if (FAILED(MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), nv12Texture, 0, FALSE, &buffer))) {
+            return;
+        }
+        ComPtr<IMF2DBuffer> buf2D;
+        if (SUCCEEDED(buffer.As(&buf2D))) {
+            DWORD contiguousLen = 0;
+            if (SUCCEEDED(buf2D->GetContiguousLength(&contiguousLen))) {
+                buffer->SetCurrentLength(contiguousLen);
+            }
+        }
+        gpuRef = nv12Texture;
     }
 
     ComPtr<IMFSample> sample;
@@ -642,20 +853,27 @@ void Recorder::OnVideoFrame(
     sample->SetSampleTime(ptsHns);
     sample->SetSampleDuration(frameDurationHns_);
 
-    // Durdurma veya eş zamanlı ses yazımı sırasında asla bloklama: try_to_lock
-    std::unique_lock<std::mutex> lock(session->writerMutex, std::try_to_lock);
-    if (!lock.owns_lock()) {
-        droppedVideoFrames_.fetch_add(1, std::memory_order_relaxed);
-        return;
-    }
-
-    if (session->sinkWriter &&
-        !session->stopRequested.load(std::memory_order_acquire) &&
-        recording_.load(std::memory_order_acquire))
+    // Kuyruğa mikrosaniyelik kilitle it ve hemen dön (WriteSample tek Writer Thread'de çalışır)
+    bool pushed = false;
     {
-        if (SUCCEEDED(session->sinkWriter->WriteSample(session->videoStreamIndex, sample.Get()))) {
-            encodedVideoFrames_.fetch_add(1, std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lock(session->queueMutex);
+        if (!session->queueClosed && !session->stopRequested.load(std::memory_order_acquire)) {
+            if (session->queuedVideoCount < ActiveSession::kMaxVideoQueue) {
+                ActiveSession::QueuedSample item{};
+                item.isVideo = true;
+                item.streamIndex = session->videoStreamIndex;
+                item.sample = std::move(sample);
+                item.gpuRef = std::move(gpuRef);
+                session->queue.push_back(std::move(item));
+                ++session->queuedVideoCount;
+                pushed = true;
+            } else {
+                session->droppedVideoFrames.fetch_add(1, std::memory_order_relaxed);
+            }
         }
+    }
+    if (pushed) {
+        session->queueCv.notify_one();
     }
 }
 
@@ -697,17 +915,24 @@ void Recorder::OnAudioChunk(
     sample->SetSampleTime(ptsHns);
     sample->SetSampleDuration(durationHns);
 
-    // Kilit çakışmasında asla sonsuz bekleme: try_to_lock
-    std::unique_lock<std::mutex> lock(session->writerMutex, std::try_to_lock);
-    if (!lock.owns_lock()) {
-        return;
-    }
-
-    if (session->sinkWriter &&
-        !session->stopRequested.load(std::memory_order_acquire) &&
-        recording_.load(std::memory_order_acquire))
+    // Kuyruğa mikrosaniyelik kilitle it ve hemen dön
+    bool pushed = false;
     {
-        session->sinkWriter->WriteSample(session->audioStreamIndex, sample.Get());
+        std::lock_guard<std::mutex> lock(session->queueMutex);
+        if (!session->queueClosed && !session->stopRequested.load(std::memory_order_acquire)) {
+            if (session->queuedAudioCount < ActiveSession::kMaxAudioQueue) {
+                ActiveSession::QueuedSample item{};
+                item.isVideo = false;
+                item.streamIndex = session->audioStreamIndex;
+                item.sample = std::move(sample);
+                session->queue.push_back(std::move(item));
+                ++session->queuedAudioCount;
+                pushed = true;
+            }
+        }
+    }
+    if (pushed) {
+        session->queueCv.notify_one();
     }
 }
 
@@ -716,11 +941,24 @@ RecordingStats Recorder::GetStats() const {
     st.recording = recording_.load(std::memory_order_acquire);
     st.paused = paused_.load(std::memory_order_acquire);
     st.elapsedSeconds = st.recording ? (static_cast<double>(GetActiveTimeHns()) / 10'000'000.0) : 0.0;
-    st.encodedVideoFrames = encodedVideoFrames_.load(std::memory_order_relaxed);
-    st.droppedVideoFrames = droppedVideoFrames_.load(std::memory_order_relaxed);
+
+    {
+        std::lock_guard<std::mutex> lock(sessionMutex_);
+        if (activeSession_) {
+            st.encodedVideoFrames = activeSession_->encodedVideoFrames.load(std::memory_order_relaxed);
+            st.droppedVideoFrames = activeSession_->droppedVideoFrames.load(std::memory_order_relaxed);
+        } else {
+            st.encodedVideoFrames = lastEncodedVideoFrames_.load(std::memory_order_relaxed);
+            st.droppedVideoFrames = lastDroppedVideoFrames_.load(std::memory_order_relaxed);
+        }
+    }
+
     st.bitrateKbps = bitrateKbps_;
     st.hasAudio = hasAudioStream_;
-    st.encoderName = encoderName_;
+    {
+        std::lock_guard<std::mutex> lock(encoderNameMutex_);
+        st.encoderName = encoderName_;
+    }
     st.outputFilePath = outputFilePath_;
 
     if (!outputFilePath_.empty()) {

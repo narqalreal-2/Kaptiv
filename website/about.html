@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Hakkında — Kaptiv v1.0.5 Mimari ve Felsefe</title>
+  <title>Hakkında — Kaptiv v1.0.6 Mimari ve Felsefe</title>
   <meta name="description" content="Kaptiv neden geliştirildi? Sıfır bağımlılık felsefesi, C++17, Win32, Direct3D 11/DXGI, WASAPI ve Media Foundation mimarisi.">
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/style.css">
@@ -14,7 +14,7 @@
       <a class="brand" href="index.html">
         <img class="brand-logo" src="assets/logo.svg" alt="Kaptiv" width="26" height="26">
         <span>Kaptiv</span>
-        <span class="brand-ver">v1.0.5</span>
+        <span class="brand-ver">v1.0.6</span>
       </a>
 
       <nav class="nav-links" aria-label="Ana menü">
@@ -40,7 +40,7 @@
       <a class="nav-link" href="download.html">İndir</a>
       <a class="nav-link" href="changelog.html">Haberler &amp; Sürümler</a>
       <a class="nav-link active" href="about.html">Hakkında</a>
-      <a class="btn btn-primary btn-sm" href="downloads/kaptiv.exe" download="kaptiv.exe">Kaptiv v1.0.5 İndir (.exe)</a>
+      <a class="btn btn-primary btn-sm" href="downloads/kaptiv.exe" download="kaptiv.exe">Kaptiv v1.0.6 İndir (.exe)</a>
     </div>
   </header>
 
@@ -69,7 +69,7 @@
               Modern masaüstü araçlarının çoğu basit bir ekran kaydı için bile Chromium/Electron, ağır UI çatıları veya onlarca harici DLL paketler. Kaptiv çapraz platform tavizlerini tamamen reddeder ve yalnızca <strong>Windows 10 (64-bit)</strong> için yerel olarak yazılmıştır.
             </p>
             <p>
-              İşletim sisteminin zaten içinde bulunan donanım video motoru, GPU dönüştürücü ve ses yığını doğrudan kullanıldığı ve C++ çalışma zamanı statik (<code>/MT</code>) bağlandığı için ortaya <strong>371.5 KB</strong> boyutunda, sıfır harici DLL gerektiren ve oyununuzun FPS'ini çalmayan bir araç çıkar.
+              İşletim sisteminin zaten içinde bulunan donanım video motoru, GPU dönüştürücü ve ses yığını doğrudan kullanıldığı ve C++ çalışma zamanı statik (<code>/MT</code>) bağlandığı için ortaya <strong>384.0 KB</strong> boyutunda, sıfır harici DLL gerektiren ve oyununuzun FPS'ini çalmayan bir araç çıkar.
             </p>
           </div>
 
@@ -169,13 +169,14 @@
       <div class="container">
         <div class="release-card reveal">
           <div class="release-head">
-            <span class="release-tag">v1.0.5 — Güncel Sürüm (Kaptiv)</span>
-            <span style="color:var(--text-muted);font-size:0.86rem;">Birebir Minimalist Logo &amp; Çoklu Boyutlu Simge Yenilemesi</span>
+            <span class="release-tag">v1.0.6 — Güncel Sürüm (Kaptiv)</span>
+            <span style="color:var(--text-muted);font-size:0.86rem;">Tek Tüketicili Yazıcı Kuyruğu · Kodlayıcı Seçimi · Modern Yuvarlatılmış ComboBox</span>
           </div>
           <ul class="release-list">
-            <li>Vektör <code>logo.svg</code> sıfırdan saf geometriyle güncellendi: koyu kömür zemin (<code>#0F1115</code>), ince yuvarlatılmış beyaz çerçeve, 4 yuvarlak vizör köşebenti ve halesiz kırmızı kayıt noktası (<code>#EF4444</code>)</li>
-            <li>Çoklu boyutlu (<code>16×16</code>, <code>32×32</code>, <code>48×48</code>, <code>256×256</code>) <code>assets/kaptiv.ico</code> yeni SVG tasarımıyla birebir yeniden üretildi</li>
-            <li>Pencere başlığı (<code>hIcon</code> / <code>hIconSm</code>), görev çubuğu ve sistem tepsisi simgesi yeni halesiz tasarımla güncellendi</li>
+            <li><strong>Kare donması çözüldü:</strong> <code>try_to_lock</code> kaldırıldı; sınırlı kuyruk + tek <strong>Writer Thread</strong> ile video ve ses örnekleri kare düşürmeden sırayla yazılır</li>
+            <li><code>QueryPerformanceCounter</code> tabanlı monotonik PTS (<code>pts = max(pts, lastPts + frameDuration / 2)</code>) ve durdurmada tam kuyruk boşaltma (<code>drain</code>) + 3 sn detached timeout</li>
+            <li><strong>Kodlayıcı seçimi:</strong> Arayüze <code>Otomatik (NVENC)</code> ve <code>Yazılım (Microsoft H.264)</code> seçeneği eklendi, <code>kaptiv.ini</code> içinde saklanır</li>
+            <li><strong>Modern koyu ComboBox teması:</strong> Tüm açılır menüler <code>8px</code> yuvarlatılmış köşeler, <code>#1A1D24</code>/<code>#222630</code> dolgu, <code>#3B82F6</code> odak vurgusu ve keskin chevron okuyla GDI+ özel çizime geçirildi</li>
             <li>Tüm sürümler ve eski WinShot arşivleri için <a href="changelog.html" style="color:#93c5fd;text-decoration:underline;">Haberler &amp; Sürümler</a> sayfasına bakın</li>
           </ul>
         </div>
@@ -185,7 +186,7 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <div><strong>Kaptiv v1.0.5</strong> — Windows 10 (64-bit) için saf performans odaklı ekran kaydedici.</div>
+      <div><strong>Kaptiv v1.0.6</strong> — Windows (64-bit) için saf performans odaklı ekran kaydedici.</div>
       <div class="footer-links">
         <a href="index.html">Ana Sayfa</a>
         <a href="download.html">İndir</a>
