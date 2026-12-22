@@ -16,6 +16,10 @@ struct AppSettings {
     std::wstring micDeviceId = L"__DISABLED__";
     int sysGainIndex = 2;             // %100
     int micGainIndex = 3;             // %200 (+6 dB)
+    int webcamDeviceIndex = 0;        // 0 = Kapalı, 1..N = kamera indeksi
+    std::wstring webcamDeviceId = L"__DISABLED__";
+    int webcamPosition = 0;           // 0 = Sağ Alt, 1 = Sol Alt, 2 = Sağ Üst, 3 = Sol Üst
+    int webcamSize = 1;               // 0 = Küçük, 1 = Orta, 2 = Büyük
     bool autoStartMenuShortcut = true;
     int windowX = CW_USEDEFAULT;
     int windowY = CW_USEDEFAULT;

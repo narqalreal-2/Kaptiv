@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Haberler &amp; Sürümler — Kaptiv</title>
-  <meta name="description" content="Kaptiv güncelleme duyuruları, sürüm notları ve tüm eski sürümler arşivi (v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2, v1.0.1, v1.0.0).">
+  <meta name="description" content="Kaptiv güncelleme duyuruları, sürüm notları ve tüm eski sürümler arşivi (v1.0.7, v1.0.6, v1.0.5, v1.0.4, v1.0.3, v1.0.2, v1.0.1, v1.0.0).">
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/style.css">
 </head>
@@ -14,7 +14,7 @@
       <a class="brand" href="index.html">
         <img class="brand-logo" src="assets/logo.svg" alt="Kaptiv" width="26" height="26">
         <span>Kaptiv</span>
-        <span class="brand-ver">v1.0.6</span>
+        <span class="brand-ver">v1.0.7</span>
       </a>
 
       <nav class="nav-links" aria-label="Ana menü">
@@ -40,7 +40,7 @@
       <a class="nav-link" href="download.html">İndir</a>
       <a class="nav-link active" href="changelog.html">Haberler &amp; Sürümler</a>
       <a class="nav-link" href="about.html">Hakkında</a>
-      <a class="btn btn-primary btn-sm" href="downloads/kaptiv.exe" download="kaptiv.exe">Kaptiv v1.0.6 İndir (.exe)</a>
+      <a class="btn btn-primary btn-sm" href="downloads/kaptiv.exe" download="kaptiv.exe">Kaptiv v1.0.7 İndir (.exe)</a>
     </div>
   </header>
 
@@ -68,22 +68,22 @@
           <article class="card reveal">
             <div class="news-date">
               <span>22 Aralık 2026</span>
-              <span class="badge-latest">v1.0.6</span>
+              <span class="badge-latest">v1.0.7</span>
             </div>
-            <h3>Kare Donması Çözümü, Kuyruk Tabanlı Writer &amp; Modern ComboBox Teması</h3>
+            <h3>Native Webcam Katmanı (Media Foundation + D3D11 PiP Overlay)</h3>
             <p>
-              <code>v1.0.6</code> ile <code>try_to_lock</code> kaldırılıp sınırlı kuyruk + tek <strong>Writer Thread</strong> mimarisine geçildi; QPC monotonik PTS ve <strong>Otomatik (NVENC) / Yazılım (Microsoft H.264)</strong> kodlayıcı seçimi eklendi. Tüm açılır menüler <code>8px</code> yuvarlatılmış modern koyu tasarımla yenilendi.
+              <code>v1.0.7</code> ile harici kütüphane eklemeden tamamen native <strong>Media Foundation (<code>IMFSourceReader</code>)</strong> ve ön-derlenmiş <strong>D3D11 yuvarlatılmış shader</strong> ile Picture-in-Picture kamera desteği eklendi. Kamera kapalıyken sıfır RAM/LED kullanımı korunur; köşe ve boyut ayarları <code>kaptiv.ini</code> içinde saklanır.
             </p>
           </article>
 
           <article class="card reveal">
             <div class="news-date">
               <span>22 Aralık 2026</span>
-              <span class="badge-archive">v1.0.5</span>
+              <span class="badge-archive">v1.0.6</span>
             </div>
-            <h3>Yeni Saf Vektör Logo ve Çoklu Boyutlu Uygulama Simgesi</h3>
+            <h3>Kare Donması Çözümü, Kuyruk Tabanlı Writer &amp; Modern ComboBox Teması</h3>
             <p>
-              <code>v1.0.5</code> ile Kaptiv logosu (<code>logo.svg</code>) ve 4 boyutlu Windows simgesi (<code>kaptiv.ico</code>) halesiz, köşebente değmeyen keskin kırmızı kayıt noktası ve temiz yuvarlatılmış beyaz vizör çizgileriyle birebir yenilendi.
+              <code>v1.0.6</code> ile <code>try_to_lock</code> kaldırılıp sınırlı kuyruk + tek <strong>Writer Thread</strong> mimarisine geçildi; QPC monotonik PTS ve <strong>Otomatik (NVENC) / Yazılım (Microsoft H.264)</strong> kodlayıcı seçimi eklendi. Tüm açılır menüler <code>8px</code> yuvarlatılmış modern koyu tasarımla yenilendi.
             </p>
           </article>
         </div>
@@ -100,12 +100,45 @@
         </div>
 
         <div class="archive-list">
-          <!-- v1.0.6 -->
+          <!-- v1.0.7 -->
           <article class="archive-card latest reveal">
             <div>
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                <h3 style="font-size:1.25rem;margin:0;">Kaptiv v1.0.6</h3>
+                <h3 style="font-size:1.25rem;margin:0;">Kaptiv v1.0.7</h3>
                 <span class="badge-latest">En Güncel</span>
+              </div>
+              <div class="archive-meta">
+                <span>Tarih: 22.12.2026</span>
+                <span>·</span>
+                <span>Boyut: 409.5 KB (419.328 bayt)</span>
+                <span>·</span>
+                <span>Windows x64 (/MT)</span>
+              </div>
+              <ul class="release-list">
+                <li><strong>Native Webcam Yakalama (<code>IMFSourceReader</code>):</strong> Harici kütüphanesiz kamera listeleme, en uygun <code>1280×720</code>/<code>640×480</code> @ 30 FPS formatı, ayrı okuma iş parçacığı ve kilitsiz anında durdurma</li>
+                <li><strong>D3D11 Yuvarlatılmış PiP Bindirme:</strong> Ön-derlenmiş SDF HLSL shader (sıfır <code>d3dcompiler_47.dll</code>) ile anti-aliased yuvarlatılmış köşeler ve ince koyu/açık çerçeve; ekran kaydını asla bloklamaz</li>
+                <li><strong>Sıfır Boşta Tüketim:</strong> Kamera <code>Kapalı</code> iken veya kayıt dururken kamera hiç açılmaz (ışığı yanmaz, sıfır bellek)</li>
+                <li><strong>Esnek Yerleşim &amp; Kalıcı Ayarlar:</strong> 4 köşe (<code>Sağ Alt / Sol Alt / Sağ Üst / Sol Üst</code>), 3 boyut (<code>Küçük %15 / Orta %20 / Büyük %25</code>) ve <code>kaptiv.ini</code> (<code>[Webcam]</code>) kalıcı saklama</li>
+                <li>SHA-256: <code style="font-size:0.75rem;">89B9F37F...5ABDF10C</code></li>
+              </ul>
+            </div>
+
+            <div class="archive-actions">
+              <a class="btn btn-primary" href="downloads/archive/kaptiv-v1.0.7.exe" download="kaptiv-v1.0.7.exe">
+                v1.0.7 İndir (409.5 KB)
+              </a>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/narqalreal-2/Kaptiv/releases/tag/v1.0.7" target="_blank" rel="noopener">
+                GitHub Release Sayfası
+              </a>
+            </div>
+          </article>
+
+          <!-- v1.0.6 -->
+          <article class="archive-card reveal">
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <h3 style="font-size:1.2rem;margin:0;">Kaptiv v1.0.6</h3>
+                <span class="badge-archive">Arşiv</span>
               </div>
               <div class="archive-meta">
                 <span>Tarih: 22.12.2026</span>
@@ -125,7 +158,7 @@
             </div>
 
             <div class="archive-actions">
-              <a class="btn btn-primary" href="downloads/archive/kaptiv-v1.0.6.exe" download="kaptiv-v1.0.6.exe">
+              <a class="btn btn-secondary" href="downloads/archive/kaptiv-v1.0.6.exe" download="kaptiv-v1.0.6.exe">
                 v1.0.6 İndir (384.0 KB)
               </a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/narqalreal-2/Kaptiv/releases/tag/v1.0.6" target="_blank" rel="noopener">
@@ -335,7 +368,7 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <div><strong>Kaptiv v1.0.6</strong> — Windows (64-bit) için saf performans odaklı ekran kaydedici.</div>
+      <div><strong>Kaptiv v1.0.7</strong> — Windows (64-bit) için saf performans odaklı ekran kaydedici.</div>
       <div class="footer-links">
         <a href="index.html">Ana Sayfa</a>
         <a href="download.html">İndir</a>

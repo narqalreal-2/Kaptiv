@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(kaptiv VERSION 1.0.6 LANGUAGES CXX)
+project(kaptiv VERSION 1.0.7 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,6 +13,9 @@ add_executable(kaptiv WIN32
     src/settings.cpp
     src/screenshot.hpp
     src/screenshot.cpp
+    src/pip_shaders.hpp
+    src/webcam_pipeline.hpp
+    src/webcam_pipeline.cpp
     src/video_pipeline.hpp
     src/video_pipeline.cpp
     src/audio_pipeline.hpp

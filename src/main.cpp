@@ -3,6 +3,7 @@
 #include "settings.hpp"
 #include "screenshot.hpp"
 #include "audio_pipeline.hpp"
+#include "webcam_pipeline.hpp"
 #include "recorder.hpp"
 #include "updater.hpp"
 
@@ -85,6 +86,9 @@ constexpr int IDC_BTN_PAUSE = 216;
 constexpr int IDC_BTN_SCREENSHOT = 217;
 constexpr int IDC_BTN_TRAY = 218;
 constexpr int IDC_COMBO_ENCODER = 219;
+constexpr int IDC_COMBO_WEBCAM = 220;
+constexpr int IDC_COMBO_WEBCAM_POS = 221;
+constexpr int IDC_COMBO_WEBCAM_SIZE = 222;
 
 // Güncellemeler Sekmesi Kontrolleri
 constexpr int IDC_EDIT_RELEASE_NOTES = 240;
@@ -118,7 +122,7 @@ constexpr COLORREF kColTextBlue      = RGB(96, 165, 250);  // #60A5FA
 
 // Sabit mantıksal pencere boyutları (96 DPI)
 constexpr int kWinW = 564;
-constexpr int kWinH = 544;
+constexpr int kWinH = 612;
 
 enum class ActiveTab {
     Record,
@@ -168,6 +172,19 @@ constexpr uint32_t kBitrateKbpsOptions[] = { 12000, 20000, 35000, 50000, 6000 };
 constexpr const wchar_t* kEncoderOptions[] = {
     L"Otomatik (NVENC)",
     L"Yazılım (Microsoft H.264)"
+};
+
+constexpr const wchar_t* kWebcamPosOptions[] = {
+    L"Sağ Alt",
+    L"Sol Alt",
+    L"Sağ Üst",
+    L"Sol Üst"
+};
+
+constexpr const wchar_t* kWebcamSizeOptions[] = {
+    L"Küçük (%15)",
+    L"Orta (%20)",
+    L"Büyük (%25)"
 };
 
 struct ButtonVisualState {
@@ -240,6 +257,9 @@ struct AppState {
     HWND cbFps = nullptr;
     HWND cbBitrate = nullptr;
     HWND cbEncoder = nullptr;
+    HWND cbWebcam = nullptr;
+    HWND cbWebcamPos = nullptr;
+    HWND cbWebcamSize = nullptr;
     HWND cbLoopback = nullptr;
     HWND cbSysGain = nullptr;
     HWND vuLoopback = nullptr;
@@ -276,6 +296,7 @@ struct AppState {
     VuMeterState vuMicState{};
 
     std::vector<CaptureSource> sources;
+    std::vector<WebcamDeviceInfo> webcamDevices;
     std::vector<AudioDeviceInfo> loopbackDevices;
     std::vector<AudioDeviceInfo> micDevices;
     std::wstring outputFolder;
@@ -359,6 +380,30 @@ EncoderMode GetSelectedEncoderMode(const AppState& app) {
     return (idx == 1) ? EncoderMode::Software : EncoderMode::Auto;
 }
 
+std::wstring GetSelectedWebcamId(const AppState& app) {
+    const LRESULT idx = SendMessageW(app.cbWebcam, CB_GETCURSEL, 0, 0);
+    if (idx >= 0 && static_cast<size_t>(idx) < app.webcamDevices.size()) {
+        return app.webcamDevices[static_cast<size_t>(idx)].id;
+    }
+    return kWebcamDisabledId;
+}
+
+WebcamPosition GetSelectedWebcamPosition(const AppState& app) {
+    const LRESULT idx = SendMessageW(app.cbWebcamPos, CB_GETCURSEL, 0, 0);
+    if (idx >= 0 && idx <= 3) {
+        return static_cast<WebcamPosition>(idx);
+    }
+    return WebcamPosition::BottomRight;
+}
+
+WebcamSize GetSelectedWebcamSize(const AppState& app) {
+    const LRESULT idx = SendMessageW(app.cbWebcamSize, CB_GETCURSEL, 0, 0);
+    if (idx >= 0 && idx <= 2) {
+        return static_cast<WebcamSize>(idx);
+    }
+    return WebcamSize::Medium;
+}
+
 void RestartAudioPreview(AppState& app) {
     if (!app.audioMonitor || !app.recorder) return;
     if (app.recorder->IsRecording() || app.recorder->IsStopping() || !IsWindowVisible(app.hwnd)) {
@@ -418,6 +463,25 @@ void ApplyLoadedSettingsToUi(AppState& app) {
     if (app.recorder) {
         app.recorder->SetPreferredEncoderMode(GetSelectedEncoderMode(app));
     }
+    if (s.webcamPosition >= 0 && static_cast<size_t>(s.webcamPosition) < std::size(kWebcamPosOptions)) {
+        SendMessageW(app.cbWebcamPos, CB_SETCURSEL, static_cast<WPARAM>(s.webcamPosition), 0);
+    }
+    if (s.webcamSize >= 0 && static_cast<size_t>(s.webcamSize) < std::size(kWebcamSizeOptions)) {
+        SendMessageW(app.cbWebcamSize, CB_SETCURSEL, static_cast<WPARAM>(s.webcamSize), 0);
+    }
+    bool camMatched = false;
+    if (!s.webcamDeviceId.empty() && s.webcamDeviceId != kWebcamDisabledId) {
+        for (size_t i = 0; i < app.webcamDevices.size(); ++i) {
+            if (app.webcamDevices[i].id == s.webcamDeviceId) {
+                SendMessageW(app.cbWebcam, CB_SETCURSEL, static_cast<WPARAM>(i), 0);
+                camMatched = true;
+                break;
+            }
+        }
+    }
+    if (!camMatched && s.webcamDeviceIndex >= 0 && static_cast<size_t>(s.webcamDeviceIndex) < app.webcamDevices.size()) {
+        SendMessageW(app.cbWebcam, CB_SETCURSEL, static_cast<WPARAM>(s.webcamDeviceIndex), 0);
+    }
     if (s.sysGainIndex >= 0 && static_cast<size_t>(s.sysGainIndex) < std::size(kSysGainOptions)) {
         SendMessageW(app.cbSysGain, CB_SETCURSEL, static_cast<WPARAM>(s.sysGainIndex), 0);
     }
@@ -445,6 +509,10 @@ void PersistCurrentSettings(AppState& app) {
     app.settings.fpsIndex = static_cast<int>(SendMessageW(app.cbFps, CB_GETCURSEL, 0, 0));
     app.settings.bitrateIndex = static_cast<int>(SendMessageW(app.cbBitrate, CB_GETCURSEL, 0, 0));
     app.settings.encoderIndex = static_cast<int>(SendMessageW(app.cbEncoder, CB_GETCURSEL, 0, 0));
+    app.settings.webcamDeviceIndex = static_cast<int>(SendMessageW(app.cbWebcam, CB_GETCURSEL, 0, 0));
+    app.settings.webcamDeviceId = GetSelectedWebcamId(app);
+    app.settings.webcamPosition = static_cast<int>(SendMessageW(app.cbWebcamPos, CB_GETCURSEL, 0, 0));
+    app.settings.webcamSize = static_cast<int>(SendMessageW(app.cbWebcamSize, CB_GETCURSEL, 0, 0));
     app.settings.loopbackDeviceId = GetSelectedLoopbackId(app);
     app.settings.micDeviceId = GetSelectedMicId(app);
     app.settings.sysGainIndex = static_cast<int>(SendMessageW(app.cbSysGain, CB_GETCURSEL, 0, 0));
@@ -860,6 +928,19 @@ void PopulateSources(AppState& app) {
     }
 }
 
+void PopulateWebcams(AppState& app) {
+    SendMessageW(app.cbWebcam, CB_RESETCONTENT, 0, 0);
+    app.webcamDevices.clear();
+    app.webcamDevices.push_back({ kWebcamDisabledId, L"Kapalı" });
+    for (auto& d : EnumerateWebcamDevices()) {
+        app.webcamDevices.push_back(std::move(d));
+    }
+    for (const auto& d : app.webcamDevices) {
+        SendMessageW(app.cbWebcam, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(d.name.c_str()));
+    }
+    SendMessageW(app.cbWebcam, CB_SETCURSEL, 0, 0);
+}
+
 void PopulateAudioDevices(AppState& app) {
     SendMessageW(app.cbLoopback, CB_RESETCONTENT, 0, 0);
     app.loopbackDevices.clear();
@@ -904,6 +985,10 @@ void UpdateUiState(AppState& app) {
     EnableWindow(app.cbFps, settingsEnabled);
     EnableWindow(app.cbBitrate, settingsEnabled);
     EnableWindow(app.cbEncoder, settingsEnabled);
+    EnableWindow(app.cbWebcam, settingsEnabled);
+    const BOOL camOptsEnabled = (settingsEnabled && GetSelectedWebcamId(app) != kWebcamDisabledId) ? TRUE : FALSE;
+    EnableWindow(app.cbWebcamPos, camOptsEnabled);
+    EnableWindow(app.cbWebcamSize, camOptsEnabled);
     EnableWindow(app.cbLoopback, settingsEnabled);
     EnableWindow(app.cbMic, settingsEnabled);
     EnableWindow(app.btnBrowse, settingsEnabled);
@@ -1068,6 +1153,9 @@ void ToggleRecording(AppState& app) {
     cfg.bitrateKbps = (brIdx >= 0 && static_cast<size_t>(brIdx) < std::size(kBitrateKbpsOptions))
         ? kBitrateKbpsOptions[brIdx] : 12000;
     cfg.encoderMode = GetSelectedEncoderMode(app);
+    cfg.webcamDeviceId = GetSelectedWebcamId(app);
+    cfg.webcamPosition = GetSelectedWebcamPosition(app);
+    cfg.webcamSize = GetSelectedWebcamSize(app);
     cfg.loopbackDeviceId = GetSelectedLoopbackId(app);
     cfg.micDeviceId = GetSelectedMicId(app);
     cfg.loopbackGain = GetSelectedSysGain(app);
@@ -1703,12 +1791,12 @@ void CreateControls(AppState& app) {
     app.btnTabUpdates = makeModernBtn(L"Güncellemeler", 426, 12, 122, 26, IDC_TAB_UPDATES);
 
     // Kart geometrileri
-    app.rcCardVideo    = { S(16), S(50),  S(548), S(226) };
-    app.rcCardAudio    = { S(16), S(238), S(548), S(420) };
-    app.rcCardUpdate   = { S(16), S(50),  S(548), S(356) };
-    app.rcNotesBox     = { S(30), S(148), S(534), S(296) };
-    app.rcCardShortcut = { S(16), S(368), S(548), S(464) };
-    app.rcStatusCard   = { S(16), S(478), S(548), S(530) };
+    app.rcCardVideo    = { S(16), S(50),  S(548), S(294) };
+    app.rcCardAudio    = { S(16), S(306), S(548), S(488) };
+    app.rcCardUpdate   = { S(16), S(50),  S(548), S(424) };
+    app.rcNotesBox     = { S(30), S(148), S(534), S(364) };
+    app.rcCardShortcut = { S(16), S(436), S(548), S(532) };
+    app.rcStatusCard   = { S(16), S(546), S(548), S(598) };
 
     constexpr int labelX = 30;
     constexpr int labelW = 128;
@@ -1735,19 +1823,29 @@ void CreateControls(AppState& app) {
     addRec(makeCtrl(L"STATIC", L"Kodlayıcı:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 26, 0));
     app.cbEncoder = addRec(makeModernCombo(ctrlX, y, fullW, 120, IDC_COMBO_ENCODER));
 
-    y = 272;
+    y += 34;
+    addRec(makeCtrl(L"STATIC", L"Kamera (PiP):", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 26, 0));
+    app.cbWebcam = addRec(makeModernCombo(ctrlX, y, fullW, 180, IDC_COMBO_WEBCAM, true));
+
+    y += 34;
+    addRec(makeCtrl(L"STATIC", L"Konum:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 26, 0));
+    app.cbWebcamPos = addRec(makeModernCombo(ctrlX, y, 174, 160, IDC_COMBO_WEBCAM_POS));
+    addRec(makeCtrl(L"STATIC", L"Boyut:", SS_RIGHT | SS_CENTERIMAGE, ctrlX + 182, y, 46, 26, 0));
+    app.cbWebcamSize = addRec(makeModernCombo(ctrlX + 234, y, 136, 140, IDC_COMBO_WEBCAM_SIZE));
+
+    y = 340;
     addRec(makeCtrl(L"STATIC", L"Sistem Sesi:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 26, 0));
     app.cbLoopback = addRec(makeModernCombo(ctrlX, y, 274, 200, IDC_COMBO_LOOPBACK, true));
     app.cbSysGain = addRec(makeModernCombo(ctrlX + 280, y, 90, 180, IDC_COMBO_SYS_GAIN));
     app.vuLoopback = addRec(makeCtrl(L"STATIC", L"", SS_OWNERDRAW, ctrlX, y + 32, fullW, 10, IDC_VU_LOOPBACK));
 
-    y = 324;
+    y = 392;
     addRec(makeCtrl(L"STATIC", L"Mikrofon:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 26, 0));
     app.cbMic = addRec(makeModernCombo(ctrlX, y, 274, 200, IDC_COMBO_MIC, true));
     app.cbMicGain = addRec(makeModernCombo(ctrlX + 280, y, 90, 180, IDC_COMBO_MIC_GAIN));
     app.vuMic = addRec(makeCtrl(L"STATIC", L"", SS_OWNERDRAW, ctrlX, y + 32, fullW, 10, IDC_VU_MIC));
 
-    y = 380;
+    y = 448;
     addRec(makeCtrl(L"STATIC", L"Kayıt Klasörü:", SS_LEFT | SS_CENTERIMAGE, labelX, y, labelW, 26, 0));
     app.rcFolderBox = { S(ctrlX), S(y), S(ctrlX + 204), S(y + 26) };
     app.editFolder = addRec(makeCtrl(L"EDIT", app.outputFolder.c_str(),
@@ -1756,7 +1854,7 @@ void CreateControls(AppState& app) {
     app.btnBrowse = addRec(makeModernBtn(L"Gözat...", ctrlX + 210, y, 76, 26, IDC_BTN_BROWSE));
     app.btnOpenFolder = addRec(makeModernBtn(L"Kayıtlar", ctrlX + 292, y, 78, 26, IDC_BTN_OPEN_FOLDER));
 
-    y = 432;
+    y = 500;
     app.btnStartStop = addRec(makeModernBtn(L"Başlat (Ctrl+Shift+R)", 16, y, 184, 36, IDC_BTN_START_STOP));
     app.btnPause = addRec(makeModernBtn(L"Duraklat", 206, y, 88, 36, IDC_BTN_PAUSE));
     app.btnScreenshot = addRec(makeModernBtn(L"Ekran Görüntüsü (PNG)", 300, y, 168, 36, IDC_BTN_SCREENSHOT));
@@ -1765,20 +1863,21 @@ void CreateControls(AppState& app) {
     // ==================== GÜNCELLEMELER SEKMESİ ====================
     const wchar_t* defaultNotes =
         L"Kaptiv " KAPTIV_VERSION_TAG L" kurulu.\r\n"
+        L"- Native Webcam (PiP) katmanı: Media Foundation + D3D11 yuvarlatılmış bindirme\r\n"
         L"- Tek tüketicili yazıcı kuyruğu & monotonik QPC PTS (kare donması giderildi)\r\n"
         L"- Otomatik (NVENC) / Yazılım (Microsoft H.264) kodlayıcı seçimi\r\n"
-        L"- Yuvarlatılmış modern koyu açılır menüler ve kalıcı ayarlar (kaptiv.ini)\r\n"
+        L"- Modern koyu yuvarlatılmış açılır menüler, kalıcı ayarlar (kaptiv.ini)\r\n"
         L"- Tek tıkla kayıpsız PNG ekran görüntüsü (Ctrl+Shift+S) & WinHTTP güncelleyici\r\n\r\n"
         L"Yeni sürümleri denetlemek için \"Güncellemeleri Kontrol Et\" butonuna tıklayın.";
     app.editReleaseNotes = addUpd(makeCtrl(
         L"EDIT", defaultNotes,
         ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL,
-        36, 154, 492, 136, IDC_EDIT_RELEASE_NOTES, app.fontSmall));
+        36, 154, 492, 204, IDC_EDIT_RELEASE_NOTES, app.fontSmall));
     SendMessageW(app.editReleaseNotes, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(S(4), S(4)));
 
-    app.btnCheckUpdate = addUpd(makeModernBtn(L"Güncellemeleri Kontrol Et", 30, 308, 246, 34, IDC_BTN_CHECK_UPDATE));
-    app.btnInstallUpdate = addUpd(makeModernBtn(L"Şimdi Güncelle", 288, 308, 246, 34, IDC_BTN_INSTALL_UPDATE));
-    app.btnAddStartMenu = addUpd(makeModernBtn(L"Başlat Menüsüne Ekle", 374, 408, 160, 34, IDC_BTN_ADD_STARTMENU));
+    app.btnCheckUpdate = addUpd(makeModernBtn(L"Güncellemeleri Kontrol Et", 30, 376, 246, 34, IDC_BTN_CHECK_UPDATE));
+    app.btnInstallUpdate = addUpd(makeModernBtn(L"Şimdi Güncelle", 288, 376, 246, 34, IDC_BTN_INSTALL_UPDATE));
+    app.btnAddStartMenu = addUpd(makeModernBtn(L"Başlat Menüsüne Ekle", 374, 476, 160, 34, IDC_BTN_ADD_STARTMENU));
 
     SetWindowTheme(app.editFolder, L"DarkMode_Explorer", nullptr);
     SetWindowTheme(app.editReleaseNotes, L"DarkMode_Explorer", nullptr);
@@ -1807,6 +1906,16 @@ void CreateControls(AppState& app) {
     }
     SendMessageW(app.cbEncoder, CB_SETCURSEL, 0, 0);
 
+    for (const wchar_t* posLabel : kWebcamPosOptions) {
+        SendMessageW(app.cbWebcamPos, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(posLabel));
+    }
+    SendMessageW(app.cbWebcamPos, CB_SETCURSEL, 0, 0);
+
+    for (const wchar_t* szLabel : kWebcamSizeOptions) {
+        SendMessageW(app.cbWebcamSize, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(szLabel));
+    }
+    SendMessageW(app.cbWebcamSize, CB_SETCURSEL, 1, 0);
+
     for (const auto& g : kSysGainOptions) {
         SendMessageW(app.cbSysGain, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(g.label));
     }
@@ -1818,6 +1927,7 @@ void CreateControls(AppState& app) {
     SendMessageW(app.cbMicGain, CB_SETCURSEL, kDefaultMicGainIdx, 0);
 
     PopulateSources(app);
+    PopulateWebcams(app);
     PopulateAudioDevices(app);
     SwitchTab(app, ActiveTab::Record);
 }
@@ -2181,7 +2291,14 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 InvalidateRect(hwnd, &app->rcStatusCard, FALSE);
                 return 0;
             }
-            if (id == IDC_COMBO_SOURCE || id == IDC_COMBO_RES || id == IDC_COMBO_FPS || id == IDC_COMBO_BITRATE) {
+            if (id == IDC_COMBO_WEBCAM) {
+                UpdateUiState(*app);
+                PersistCurrentSettings(*app);
+                return 0;
+            }
+            if (id == IDC_COMBO_SOURCE || id == IDC_COMBO_RES || id == IDC_COMBO_FPS ||
+                id == IDC_COMBO_BITRATE || id == IDC_COMBO_WEBCAM_POS || id == IDC_COMBO_WEBCAM_SIZE)
+            {
                 PersistCurrentSettings(*app);
                 return 0;
             }
@@ -2215,10 +2332,19 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         case IDC_BTN_REFRESH: {
             const std::wstring prevLb = GetSelectedLoopbackId(*app);
             const std::wstring prevMic = GetSelectedMicId(*app);
+            const std::wstring prevCam = GetSelectedWebcamId(*app);
             PopulateSources(*app);
+            PopulateWebcams(*app);
             PopulateAudioDevices(*app);
+            for (size_t i = 0; i < app->webcamDevices.size(); ++i) {
+                if (app->webcamDevices[i].id == prevCam) {
+                    SendMessageW(app->cbWebcam, CB_SETCURSEL, static_cast<WPARAM>(i), 0);
+                    break;
+                }
+            }
             SelectComboByDeviceId(app->cbLoopback, app->loopbackDevices, prevLb);
             SelectComboByDeviceId(app->cbMic, app->micDevices, prevMic);
+            UpdateUiState(*app);
             RestartAudioPreview(*app);
             break;
         }

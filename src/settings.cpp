@@ -13,6 +13,7 @@ namespace {
 constexpr wchar_t kSecGeneral[] = L"General";
 constexpr wchar_t kSecVideo[]   = L"Video";
 constexpr wchar_t kSecAudio[]   = L"Audio";
+constexpr wchar_t kSecWebcam[]  = L"Webcam";
 constexpr wchar_t kSecWindow[]  = L"Window";
 
 std::wstring GetExeDirectory() {
@@ -108,6 +109,11 @@ AppSettings LoadSettings(const std::wstring& defaultOutputFolder) {
     s.sysGainIndex = static_cast<int>(GetPrivateProfileIntW(kSecAudio, L"SysGainIndex", 2, iniPath.c_str()));
     s.micGainIndex = static_cast<int>(GetPrivateProfileIntW(kSecAudio, L"MicGainIndex", 3, iniPath.c_str()));
 
+    s.webcamDeviceIndex = static_cast<int>(GetPrivateProfileIntW(kSecWebcam, L"DeviceIndex", 0, iniPath.c_str()));
+    s.webcamDeviceId = ReadIniString(kSecWebcam, L"DeviceId", kWebcamDisabledId, iniPath);
+    s.webcamPosition = static_cast<int>(GetPrivateProfileIntW(kSecWebcam, L"Position", 0, iniPath.c_str()));
+    s.webcamSize = static_cast<int>(GetPrivateProfileIntW(kSecWebcam, L"Size", 1, iniPath.c_str()));
+
     const int hasPos = static_cast<int>(GetPrivateProfileIntW(kSecWindow, L"HasPosition", 0, iniPath.c_str()));
     if (hasPos != 0) {
         s.windowX = static_cast<int>(GetPrivateProfileIntW(kSecWindow, L"X", CW_USEDEFAULT, iniPath.c_str()));
@@ -134,6 +140,11 @@ bool SaveSettings(const AppSettings& s) {
     WritePrivateProfileStringW(kSecAudio, L"MicDeviceId", s.micDeviceId.c_str(), iniPath.c_str());
     WriteIniInt(kSecAudio, L"SysGainIndex", s.sysGainIndex, iniPath);
     WriteIniInt(kSecAudio, L"MicGainIndex", s.micGainIndex, iniPath);
+
+    WriteIniInt(kSecWebcam, L"DeviceIndex", s.webcamDeviceIndex, iniPath);
+    WritePrivateProfileStringW(kSecWebcam, L"DeviceId", s.webcamDeviceId.c_str(), iniPath.c_str());
+    WriteIniInt(kSecWebcam, L"Position", s.webcamPosition, iniPath);
+    WriteIniInt(kSecWebcam, L"Size", s.webcamSize, iniPath);
 
     if (s.windowX != CW_USEDEFAULT && s.windowY != CW_USEDEFAULT) {
         WriteIniInt(kSecWindow, L"HasPosition", 1, iniPath);

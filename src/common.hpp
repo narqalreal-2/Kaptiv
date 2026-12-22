@@ -19,6 +19,26 @@ enum class EncoderMode {
     Software = 1  // Yazılım (Microsoft H.264)
 };
 
+enum class WebcamPosition {
+    BottomRight = 0, // Sağ Alt
+    BottomLeft  = 1, // Sol Alt
+    TopRight    = 2, // Sağ Üst
+    TopLeft     = 3  // Sol Üst
+};
+
+enum class WebcamSize {
+    Small  = 0, // ~%15 genişlik
+    Medium = 1, // ~%20 genişlik (varsayılan)
+    Large  = 2  // ~%25 genişlik
+};
+
+struct WebcamDeviceInfo {
+    std::wstring id;    // Sembolik bağlantı veya kWebcamDisabledId
+    std::wstring name;
+};
+
+inline constexpr wchar_t kWebcamDisabledId[] = L"__DISABLED__";
+
 struct CaptureSource {
     CaptureSourceType type = CaptureSourceType::Monitor;
     HMONITOR monitor = nullptr;
@@ -46,6 +66,9 @@ struct RecordingConfig {
     std::wstring micDeviceId;      // Boş = varsayılan mikrofon, kAudioDisabledId = kapalı
     float loopbackGain = 1.0f;     // Varsayılan %100
     float micGain = 2.0f;          // Varsayılan %200 (+6 dB)
+    std::wstring webcamDeviceId = kWebcamDisabledId;
+    WebcamPosition webcamPosition = WebcamPosition::BottomRight;
+    WebcamSize webcamSize = WebcamSize::Medium;
     std::wstring outputFolder;
 };
 

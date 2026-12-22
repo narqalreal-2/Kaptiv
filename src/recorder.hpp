@@ -3,6 +3,7 @@
 #include "common.hpp"
 #include "video_pipeline.hpp"
 #include "audio_pipeline.hpp"
+#include "webcam_pipeline.hpp"
 
 #include <mfapi.h>
 #include <mfidl.h>

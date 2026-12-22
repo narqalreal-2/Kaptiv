@@ -1,8 +1,11 @@
 #include "video_pipeline.hpp"
+#include "webcam_pipeline.hpp"
+#include "pip_shaders.hpp"
 
 #include <dwmapi.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #ifdef GetCurrentTime
 #undef GetCurrentTime
@@ -245,6 +248,23 @@ void VideoPipeline::Stop() {
     vp_.Reset();
     vpEnum_.Reset();
     fallbackBgraTex_.Reset();
+    pipConstBuf_.Reset();
+    pipRast_.Reset();
+    pipBlend_.Reset();
+    pipSampler_.Reset();
+    pipPs_.Reset();
+    pipVs_.Reset();
+    compositedRtv_.Reset();
+    compositedBgraTex_.Reset();
+    webcamSrv_.Reset();
+    webcamTex_.Reset();
+    webcamStagingBuf_.clear();
+    webcamStagingBuf_.shrink_to_fit();
+    webcam_ = nullptr;
+    lastWebcamSeq_ = 0;
+    hasUploadedWebcamFrame_ = false;
+    webcamTexW_ = 0;
+    webcamTexH_ = 0;
     for (auto& slot : nv12Pool_) {
         slot.outputView.Reset();
         slot.texture.Reset();
@@ -488,6 +508,243 @@ HRESULT VideoPipeline::EnsureVideoProcessor(
     return S_OK;
 }
 
+bool VideoPipeline::EnsurePipResources() {
+    if (pipVs_ && pipPs_ && pipSampler_ && pipBlend_ && pipRast_ && pipConstBuf_) {
+        return true;
+    }
+    if (!d3dDevice_) return false;
+
+    if (FAILED(d3dDevice_->CreateVertexShader(kPipVsBytecode, sizeof(kPipVsBytecode), nullptr, &pipVs_))) {
+        return false;
+    }
+    if (FAILED(d3dDevice_->CreatePixelShader(kPipPsBytecode, sizeof(kPipPsBytecode), nullptr, &pipPs_))) {
+        return false;
+    }
+
+    D3D11_SAMPLER_DESC sd{};
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    sd.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sd.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sd.MaxLOD = D3D11_FLOAT32_MAX;
+    if (FAILED(d3dDevice_->CreateSamplerState(&sd, &pipSampler_))) {
+        return false;
+    }
+
+    D3D11_BLEND_DESC bd{};
+    bd.RenderTarget[0].BlendEnable = TRUE;
+    bd.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
+    bd.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    bd.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    bd.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+    bd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO;
+    bd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    if (FAILED(d3dDevice_->CreateBlendState(&bd, &pipBlend_))) {
+        return false;
+    }
+
+    D3D11_RASTERIZER_DESC rd{};
+    rd.FillMode = D3D11_FILL_SOLID;
+    rd.CullMode = D3D11_CULL_NONE;
+    rd.DepthClipEnable = FALSE;
+    if (FAILED(d3dDevice_->CreateRasterizerState(&rd, &pipRast_))) {
+        return false;
+    }
+
+    D3D11_BUFFER_DESC cbd{};
+    cbd.ByteWidth = 16;
+    cbd.Usage = D3D11_USAGE_DYNAMIC;
+    cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (FAILED(d3dDevice_->CreateBuffer(&cbd, nullptr, &pipConstBuf_))) {
+        return false;
+    }
+
+    return true;
+}
+
+ID3D11Texture2D* VideoPipeline::CompositeWebcamOverlay(
+    ID3D11Texture2D* srcTex,
+    const D3D11_TEXTURE2D_DESC& srcDesc,
+    uint32_t validW,
+    uint32_t validH)
+{
+    if (!webcam_ || !webcam_->IsEnabled() || !srcTex || validW < 160 || validH < 120) {
+        return srcTex;
+    }
+
+    // Yeni kamera karesi geldiyse VRAM dokusunu güncelle; gelmediyse bloklamadan son kareyi kullan
+    uint32_t newW = 0, newH = 0;
+    if (webcam_->CopyLatestFrameIfNewer(lastWebcamSeq_, webcamStagingBuf_, newW, newH) &&
+        newW > 0 && newH > 0 && webcamStagingBuf_.size() >= static_cast<size_t>(newW) * newH * 4u)
+    {
+        if (!webcamTex_ || webcamTexW_ != newW || webcamTexH_ != newH) {
+            webcamSrv_.Reset();
+            webcamTex_.Reset();
+
+            D3D11_TEXTURE2D_DESC td{};
+            td.Width = newW;
+            td.Height = newH;
+            td.MipLevels = 1;
+            td.ArraySize = 1;
+            td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_DYNAMIC;
+            td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            td.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            if (SUCCEEDED(d3dDevice_->CreateTexture2D(&td, nullptr, &webcamTex_)) &&
+                SUCCEEDED(d3dDevice_->CreateShaderResourceView(webcamTex_.Get(), nullptr, &webcamSrv_)))
+            {
+                webcamTexW_ = newW;
+                webcamTexH_ = newH;
+            } else {
+                webcamTex_.Reset();
+                webcamSrv_.Reset();
+                webcamTexW_ = 0;
+                webcamTexH_ = 0;
+            }
+        }
+
+        if (webcamTex_) {
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            if (SUCCEEDED(d3dContext_->Map(webcamTex_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+                const size_t rowBytes = static_cast<size_t>(newW) * 4u;
+                BYTE* dst = static_cast<BYTE*>(mapped.pData);
+                for (uint32_t y = 0; y < newH; ++y) {
+                    std::memcpy(dst + static_cast<size_t>(y) * mapped.RowPitch,
+                                webcamStagingBuf_.data() + static_cast<size_t>(y) * rowBytes,
+                                rowBytes);
+                }
+                d3dContext_->Unmap(webcamTex_.Get(), 0);
+                hasUploadedWebcamFrame_ = true;
+            }
+        }
+    }
+
+    if (!hasUploadedWebcamFrame_ || !webcamSrv_ || webcamTexW_ == 0 || webcamTexH_ == 0) {
+        return srcTex;
+    }
+    if (!EnsurePipResources()) {
+        return srcTex;
+    }
+
+    // Ekran karesi boyutuna uygun ara BGRA RTV dokusu
+    bool needCompAlloc = !compositedBgraTex_ || !compositedRtv_;
+    if (!needCompAlloc) {
+        D3D11_TEXTURE2D_DESC cd{};
+        compositedBgraTex_->GetDesc(&cd);
+        needCompAlloc = (cd.Width != srcDesc.Width || cd.Height != srcDesc.Height);
+    }
+    if (needCompAlloc) {
+        compositedRtv_.Reset();
+        compositedBgraTex_.Reset();
+
+        D3D11_TEXTURE2D_DESC cd{};
+        cd.Width = srcDesc.Width;
+        cd.Height = srcDesc.Height;
+        cd.MipLevels = 1;
+        cd.ArraySize = 1;
+        cd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        cd.SampleDesc.Count = 1;
+        cd.Usage = D3D11_USAGE_DEFAULT;
+        cd.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(d3dDevice_->CreateTexture2D(&cd, nullptr, &compositedBgraTex_)) ||
+            FAILED(d3dDevice_->CreateRenderTargetView(compositedBgraTex_.Get(), nullptr, &compositedRtv_)))
+        {
+            compositedRtv_.Reset();
+            compositedBgraTex_.Reset();
+            return srcTex;
+        }
+    }
+
+    // VRAM içi kopya + seçili köşeye yuvarlatılmış PiP çizimi
+    d3dContext_->CopyResource(compositedBgraTex_.Get(), srcTex);
+
+    float widthRatio = 0.20f;
+    if (webcamSize_ == WebcamSize::Small) widthRatio = 0.15f;
+    else if (webcamSize_ == WebcamSize::Large) widthRatio = 0.25f;
+
+    const uint32_t pipW = std::clamp<uint32_t>(
+        static_cast<uint32_t>(std::lround(static_cast<double>(validW) * widthRatio)),
+        96u, std::max(96u, validW / 2u));
+    const double camAspect = static_cast<double>(webcamTexH_) / static_cast<double>(webcamTexW_);
+    const uint32_t pipH = std::clamp<uint32_t>(
+        static_cast<uint32_t>(std::lround(static_cast<double>(pipW) * camAspect)),
+        72u, std::max(72u, validH / 2u));
+
+    const uint32_t margin = std::clamp<uint32_t>(validW / 64u, 14u, 36u);
+    uint32_t pipX = margin;
+    uint32_t pipY = margin;
+    switch (webcamPos_) {
+    case WebcamPosition::BottomRight:
+        pipX = (validW > pipW + margin) ? (validW - pipW - margin) : 0u;
+        pipY = (validH > pipH + margin) ? (validH - pipH - margin) : 0u;
+        break;
+    case WebcamPosition::BottomLeft:
+        pipX = margin;
+        pipY = (validH > pipH + margin) ? (validH - pipH - margin) : 0u;
+        break;
+    case WebcamPosition::TopRight:
+        pipX = (validW > pipW + margin) ? (validW - pipW - margin) : 0u;
+        pipY = margin;
+        break;
+    case WebcamPosition::TopLeft:
+        pipX = margin;
+        pipY = margin;
+        break;
+    }
+
+    struct PipCbData {
+        float sizeX;
+        float sizeY;
+        float cornerRadius;
+        float borderWidth;
+    };
+    D3D11_MAPPED_SUBRESOURCE cbMap{};
+    if (SUCCEEDED(d3dContext_->Map(pipConstBuf_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &cbMap))) {
+        auto* cb = static_cast<PipCbData*>(cbMap.pData);
+        cb->sizeX = static_cast<float>(pipW);
+        cb->sizeY = static_cast<float>(pipH);
+        cb->cornerRadius = std::clamp(static_cast<float>(pipW) * 0.045f, 8.0f, 18.0f);
+        cb->borderWidth = 2.4f;
+        d3dContext_->Unmap(pipConstBuf_.Get(), 0);
+    }
+
+    D3D11_VIEWPORT vp{};
+    vp.TopLeftX = static_cast<float>(pipX);
+    vp.TopLeftY = static_cast<float>(pipY);
+    vp.Width = static_cast<float>(pipW);
+    vp.Height = static_cast<float>(pipH);
+    vp.MinDepth = 0.0f;
+    vp.MaxDepth = 1.0f;
+
+    ID3D11RenderTargetView* rtv = compositedRtv_.Get();
+    ID3D11ShaderResourceView* srv = webcamSrv_.Get();
+    ID3D11SamplerState* samp = pipSampler_.Get();
+    ID3D11Buffer* cbuf = pipConstBuf_.Get();
+    const float blendFactor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+    d3dContext_->OMSetRenderTargets(1, &rtv, nullptr);
+    d3dContext_->OMSetBlendState(pipBlend_.Get(), blendFactor, 0xFFFFFFFFu);
+    d3dContext_->RSSetState(pipRast_.Get());
+    d3dContext_->RSSetViewports(1, &vp);
+    d3dContext_->IASetInputLayout(nullptr);
+    d3dContext_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    d3dContext_->VSSetShader(pipVs_.Get(), nullptr, 0);
+    d3dContext_->PSSetShader(pipPs_.Get(), nullptr, 0);
+    d3dContext_->PSSetConstantBuffers(0, 1, &cbuf);
+    d3dContext_->PSSetShaderResources(0, 1, &srv);
+    d3dContext_->PSSetSamplers(0, 1, &samp);
+    d3dContext_->Draw(3, 0);
+
+    ID3D11RenderTargetView* nullRtv = nullptr;
+    ID3D11ShaderResourceView* nullSrv = nullptr;
+    d3dContext_->OMSetRenderTargets(1, &nullRtv, nullptr);
+    d3dContext_->PSSetShaderResources(0, 1, &nullSrv);
+    return compositedBgraTex_.Get();
+}
+
 void VideoPipeline::OnFrameArrived(
     const wgc::Direct3D11CaptureFramePool& sender,
     const winrt::Windows::Foundation::IInspectable&)
@@ -564,6 +821,9 @@ void VideoPipeline::OnFrameArrived(
         return;
     }
 
+    // Webcam açıksa ekran karesi üzerine GPU'da yuvarlatılmış PiP katmanı bindir
+    ID3D11Texture2D* blitInputTex = CompositeWebcamOverlay(srcTex.Get(), srcDesc, validW, validH);
+
     D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivDesc{};
     ivDesc.FourCC = 0;
     ivDesc.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
@@ -572,7 +832,7 @@ void VideoPipeline::OnFrameArrived(
 
     ComPtr<ID3D11VideoProcessorInputView> inputView;
     HRESULT hr = videoDevice_->CreateVideoProcessorInputView(
-        srcTex.Get(), vpEnum_.Get(), &ivDesc, &inputView);
+        blitInputTex, vpEnum_.Get(), &ivDesc, &inputView);
 
     // Bazı sürücülerde WGC paylaşım bayrakları doğrudan VPIV desteklemezse VRAM içi kopya kullan
     if (FAILED(hr)) {
@@ -597,7 +857,7 @@ void VideoPipeline::OnFrameArrived(
                 return;
             }
         }
-        d3dContext_->CopyResource(fallbackBgraTex_.Get(), srcTex.Get());
+        d3dContext_->CopyResource(fallbackBgraTex_.Get(), blitInputTex);
         hr = videoDevice_->CreateVideoProcessorInputView(
             fallbackBgraTex_.Get(), vpEnum_.Get(), &ivDesc, &inputView);
         if (FAILED(hr)) {

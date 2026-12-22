@@ -31,6 +31,7 @@ struct Recorder::ActiveSession {
     std::atomic<bool> stopRequested{ false };
     VideoPipeline video;
     AudioPipeline audio;
+    WebcamPipeline webcam;
 
     EncoderMode encoderMode = EncoderMode::Auto;
     uint32_t outWidth = 0;
@@ -195,6 +196,10 @@ void RunSessionTeardownDetached(
                 LogStopStep(L"VideoStopCapture:Start");
                 session->video.StopCapture();
                 LogStopStep(L"VideoStopCapture:Done");
+
+                LogStopStep(L"WebcamStop:Start");
+                session->webcam.Stop();
+                LogStopStep(L"WebcamStop:Done");
 
                 LogStopStep(L"AudioStop:Start");
                 session->audio.Stop();
@@ -422,6 +427,24 @@ HRESULT Recorder::Start(
     session->outWidth = session->video.OutputWidth();
     session->outHeight = session->video.OutputHeight();
 
+    // İsteğe bağlı Webcam (yalnızca kullanıcı bir kamera seçtiyse kayıt başlarken açılır)
+    auto warnCbCopy = onAudioWarning;
+    if (!config.webcamDeviceId.empty() && config.webcamDeviceId != kWebcamDisabledId) {
+        std::wstring camErr;
+        if (SUCCEEDED(session->webcam.Initialize(config.webcamDeviceId, camErr)) && session->webcam.IsEnabled()) {
+            session->video.SetWebcamOverlay(&session->webcam, config.webcamPosition, config.webcamSize);
+        } else {
+            const std::wstring camWarn = L"Kamera açılamadı (" + camErr + L"); kayıt kamerasız devam ediyor.";
+            {
+                std::lock_guard<std::mutex> lock(warningMutex_);
+                audioWarning_ = camWarn;
+            }
+            if (warnCbCopy) {
+                warnCbCopy(camWarn);
+            }
+        }
+    }
+
     hr = session->audio.Initialize(
         config.loopbackDeviceId,
         config.micDeviceId,
@@ -444,6 +467,7 @@ HRESULT Recorder::Start(
         },
         outError);
     if (FAILED(hr)) {
+        session->webcam.Stop();
         session->video.Stop();
         return hr;
     }
@@ -460,6 +484,7 @@ HRESULT Recorder::Start(
         session->outHeight,
         outError);
     if (FAILED(hr)) {
+        session->webcam.Stop();
         session->video.Stop();
         session->audio.Stop();
         return hr;
@@ -483,6 +508,9 @@ HRESULT Recorder::Start(
     paused_.store(false, std::memory_order_release);
     recording_.store(true, std::memory_order_release);
 
+    if (session->webcam.IsEnabled()) {
+        session->webcam.Start();
+    }
     session->video.Start();
     session->audio.Start();
     return S_OK;
@@ -671,6 +699,7 @@ void Recorder::Stop() {
     LogStopStep(L"StopSync:Begin", true);
     session->stopRequested.store(true, std::memory_order_release);
     session->video.RequestStop();
+    session->webcam.RequestStop();
     session->audio.RequestStop();
 
     auto signal = std::make_shared<TeardownSignal>();
@@ -715,6 +744,7 @@ void Recorder::StopAsync(std::function<void()> onCompleted) {
     // 2. Capture döngülerine kilitsiz erken durdurma sinyali gönder
     session->stopRequested.store(true, std::memory_order_release);
     session->video.RequestStop();
+    session->webcam.RequestStop();
     session->audio.RequestStop();
 
     // 3. VideoStopCapture -> AudioStop -> WriterDrain -> Flush -> Finalize detached worker'da;
