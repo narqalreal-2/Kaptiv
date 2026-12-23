@@ -7,3 +7,8 @@
   Content-Type: application/octet-stream
   Content-Disposition: attachment
   Cache-Control: public, max-age=86400
+
+/assets/*.mp4
+  Content-Type: video/mp4
+  Accept-Ranges: bytes
+  Cache-Control: public, max-age=86400
